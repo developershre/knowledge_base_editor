@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 pub mod components;
+pub mod icons;
 
 /// Compiled Tailwind CSS + shadcn/ui theme tokens shared across all workspace packages.
 pub const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");

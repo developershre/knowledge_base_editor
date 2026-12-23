@@ -27,6 +27,7 @@ pub mod listbox;
 pub mod menu_marks;
 pub mod menu_radio;
 pub mod menu_sub;
+pub mod menubar;
 pub mod modal_focus;
 pub mod overlay;
 pub mod overlay_root;

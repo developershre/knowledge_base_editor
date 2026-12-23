@@ -5,6 +5,9 @@ edition = "2021"
 
 [dependencies]
 dioxus = { workspace = true, features = ["router"] }
+mindvault-core = { path = "../../crates/mindvault-core" }
+mindvault-storage = { path = "../../crates/mindvault-storage" }
+rfd = "0.17"
 ui = { workspace = true }
 
 [features]

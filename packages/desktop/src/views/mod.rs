@@ -1,5 +1,7 @@
+mod graph;
 mod home;
-pub use home::Home;
+mod settings;
 
-mod blog;
-pub use blog::Blog;
+pub use graph::GraphView;
+pub use home::Home;
+pub use settings::SettingsView;
