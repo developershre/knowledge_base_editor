@@ -1,0 +1,2 @@
+@import "./packages/ui/assets/dioxus-shadcn.css";
+@source "./packages/**/*.{rs,html,css}";
