@@ -1,6 +1,37 @@
+html,
+body,
+#main {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+}
+
 body {
-    background-color: #0f1116;
-    color: #ffffff;
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    margin: 20px;
+}
+
+.web-app button,
+.web-app input,
+.web-app textarea {
+    font: inherit;
+}
+
+@media (max-width: 900px) {
+    .web-app aside {
+        position: absolute;
+        z-index: 30;
+        height: calc(100vh - 64px);
+    }
+
+    .web-app aside:first-of-type {
+        left: 0;
+        box-shadow: 12px 0 30px rgba(0, 0, 0, 0.18);
+    }
+
+    .web-app aside:last-of-type {
+        right: 0;
+        box-shadow: -12px 0 30px rgba(0, 0, 0, 0.18);
+    }
 }

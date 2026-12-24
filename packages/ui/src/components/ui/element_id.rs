@@ -13,9 +13,9 @@ struct ElementIds(Rc<Cell<usize>>);
 /// the same tree to hydrate it, so both hand out the same numbers, which a
 /// process-wide counter does not.
 pub(crate) fn next_element_id() -> usize {
-  let ids = try_consume_context::<ElementIds>()
-    .unwrap_or_else(|| provide_root_context(ElementIds::default()));
-  let id = ids.0.get();
-  ids.0.set(id + 1);
-  id
+    let ids = try_consume_context::<ElementIds>()
+        .unwrap_or_else(|| provide_root_context(ElementIds::default()));
+    let id = ids.0.get();
+    ids.0.set(id + 1);
+    id
 }

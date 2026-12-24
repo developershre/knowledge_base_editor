@@ -103,19 +103,31 @@ pub fn LeftSidebar() -> Element {
                                 }
                             }
                         } else if tree.is_empty() {
-                            div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-3 min-h-0 overflow-hidden",
+                            div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2.5 min-h-0 overflow-hidden",
                                 p { class: "text-xs text-muted-foreground",
-                                    "This vault has no documents yet."
+                                    "No notes or canvases yet."
                                 }
-                                Button {
-                                    variant: ButtonVariant::Outline,
-                                    size: ButtonSize::Sm,
-                                    class: "h-7 text-xs gap-1.5",
-                                    onclick: move |_| {
-                                        state.create_untitled_note();
-                                    },
-                                    FilePlusIcon { size: 13 }
-                                    "New Note"
+                                div { class: "flex items-center gap-1.5",
+                                    Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Sm,
+                                        class: "h-7 text-xs gap-1.5",
+                                        onclick: move |_| {
+                                            state.create_untitled_note();
+                                        },
+                                        FilePlusIcon { size: 13 }
+                                        "New Note"
+                                    }
+                                    Button {
+                                        variant: ButtonVariant::Outline,
+                                        size: ButtonSize::Sm,
+                                        class: "h-7 text-xs gap-1.5",
+                                        onclick: move |_| {
+                                            state.create_untitled_canvas();
+                                        },
+                                        NetworkIcon { size: 13 }
+                                        "New Canvas"
+                                    }
                                 }
                             }
                         } else {
@@ -378,43 +390,38 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
             children,
         } => {
             let folder_note = relative_path.clone();
-            let folder_canvas = relative_path.clone();
             let folder_del = relative_path.clone();
             rsx! {
                 div {
-                    ContextMenu {
-                        ContextMenuTrigger { class: "block w-full",
+                    div {
+                        style: "padding-left: {indent_px}px;",
+                        class: "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
+                        button {
+                            r#type: "button",
+                            class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
+                            onclick: move |_| expanded.set(!expanded()),
+                            span { class: "text-[10px] text-muted-foreground w-3 text-center shrink-0",
+                                if expanded() { "▾" } else { "▸" }
+                            }
+                            span { class: "truncate", "{name}" }
+                        }
+                        div { class: "opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity",
                             button {
                                 r#type: "button",
-                                style: "padding-left: {indent_px}px;",
-                                class: "w-full flex items-center gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
-                                onclick: move |_| expanded.set(!expanded()),
-                                span { class: "text-[10px] text-muted-foreground w-3 text-center",
-                                    if expanded() { "▾" } else { "▸" }
-                                }
-                                span { class: "truncate", "{name}" }
-                            }
-                        }
-                        ContextMenuContent { class: "min-w-44",
-                            ContextMenuItem {
+                                title: "New note in folder",
+                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                 onclick: move |_| {
                                     expanded.set(true);
                                     state.create_untitled_note_in(Some(folder_note.clone()));
                                 },
-                                "New Note Here"
+                                "+"
                             }
-                            ContextMenuItem {
-                                onclick: move |_| {
-                                    expanded.set(true);
-                                    state.create_untitled_canvas_in(Some(folder_canvas.clone()));
-                                },
-                                "New Canvas Here"
-                            }
-                            ContextMenuSeparator {}
-                            ContextMenuItem {
-                                destructive: true,
+                            button {
+                                r#type: "button",
+                                title: "Delete folder",
+                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
                                 onclick: move |_| state.delete_folder(folder_del.clone()),
-                                "Delete Folder"
+                                "×"
                             }
                         }
                     }
@@ -433,8 +440,6 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
         } => {
             let is_active = (state.active_note_path)().as_ref() == Some(&relative_path);
             let click_path = relative_path.clone();
-            let ctx_open_path = relative_path.clone();
-            let ctx_tab_path = relative_path.clone();
             let rename_path = relative_path.clone();
             let rename_path_blur = relative_path.clone();
             let del_path = relative_path.clone();
@@ -471,66 +476,41 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         }
                     }
                 } else {
-                    ContextMenu {
-                        ContextMenuTrigger { class: "block w-full",
-                            button {
-                                r#type: "button",
-                                style: "padding-left: {indent_px + 14}px;",
-                                class: if is_active {
-                                    "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                                } else {
-                                    "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
-                                },
-                                onclick: move |_| state.open_note(click_path.clone()),
-                                span { class: "truncate", "{name}" }
-                                if badge != "MD" {
-                                    span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
-                                        "{badge}"
-                                    }
+                    div {
+                        style: "padding-left: {indent_px + 14}px;",
+                        class: if is_active {
+                            "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                        } else {
+                            "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                        },
+                        button {
+                            r#type: "button",
+                            class: "flex-1 flex items-center justify-between gap-1.5 min-w-0 text-left",
+                            onclick: move |_| state.open_note(click_path.clone()),
+                            span { class: "truncate", "{name}" }
+                            if badge != "MD" {
+                                span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
+                                    "{badge}"
                                 }
                             }
                         }
-                        ContextMenuContent { class: "min-w-44",
-                            ContextMenuItem {
-                                onclick: move |_| state.open_note(ctx_open_path.clone()),
-                                "Open"
-                            }
-                            ContextMenuItem {
-                                onclick: move |_| {
-                                    state.new_tab();
-                                    state.open_note(ctx_tab_path.clone());
-                                },
-                                "Open in New Tab"
-                            }
-                            ContextMenuItem {
+                        div { class: "opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity",
+                            button {
+                                r#type: "button",
+                                title: "Rename",
+                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-[10px] text-muted-foreground hover:text-foreground",
                                 onclick: move |_| {
                                     rename_draft.set(stem_for_rename.clone());
                                     renaming.set(true);
                                 },
-                                "Rename"
+                                "✎"
                             }
-                            ContextMenuSeparator {}
-                            ContextMenuItem {
-                                onclick: move |_| {
-                                    state.create_untitled_note();
-                                },
-                                "New Note"
-                            }
-                            ContextMenuItem {
-                                onclick: move |_| {
-                                    state.create_untitled_canvas();
-                                },
-                                "New Canvas"
-                            }
-                            ContextMenuItem {
-                                onclick: move |_| state.new_folder_dialog_open.set(true),
-                                "New Folder"
-                            }
-                            ContextMenuSeparator {}
-                            ContextMenuItem {
-                                destructive: true,
+                            button {
+                                r#type: "button",
+                                title: "Delete file",
+                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
                                 onclick: move |_| state.delete_document(del_path.clone()),
-                                "Delete"
+                                "×"
                             }
                         }
                     }

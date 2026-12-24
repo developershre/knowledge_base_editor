@@ -1,16 +1,16 @@
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder, use_window};
+use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 
 use components::{DesktopTitlebar, StatusBar};
 use state::{
-    LeftPanel, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH, SettingsEvent, WorkspaceState,
-    open_app_settings_db,
+    open_app_settings_db, LeftPanel, SettingsEvent, WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH,
+    MIN_LEFT_SIDEBAR_WIDTH,
 };
 use ui::components::ui::button::{Button, ButtonVariant};
 use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
 use ui::components::ui::input::Input;
 use ui::components::ui::label::Label;
-use views::{Home, open_settings_window};
+use views::{open_settings_window, Home};
 
 mod components;
 mod state;
@@ -77,7 +77,9 @@ fn App() -> Element {
                 match event {
                     SettingsEvent::DarkMode(dark) => listener_state.set_dark_mode(dark),
                     SettingsEvent::LeftSidebar(open) => listener_state.left_sidebar_open.set(open),
-                    SettingsEvent::RightSidebar(open) => listener_state.right_sidebar_open.set(open),
+                    SettingsEvent::RightSidebar(open) => {
+                        listener_state.right_sidebar_open.set(open)
+                    }
                     SettingsEvent::EditorMode(mode) => listener_state.editor_mode.set(mode),
                     SettingsEvent::EditorFontSize(size) => {
                         listener_state.editor_font_size.set(size);

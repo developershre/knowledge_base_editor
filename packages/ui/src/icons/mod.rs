@@ -4,10 +4,7 @@ use dioxus::prelude::*;
 
 /// MindVault geometric logo icon.
 #[component]
-pub fn MindVaultLogo(
-    #[props(default = 18)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn MindVaultLogo(#[props(default = 18)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -33,10 +30,7 @@ pub fn MindVaultLogo(
 
 /// Window minimize icon (horizontal bar).
 #[component]
-pub fn MinimizeIcon(
-    #[props(default = 14)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn MinimizeIcon(#[props(default = 14)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -56,10 +50,7 @@ pub fn MinimizeIcon(
 
 /// Window maximize icon (single square).
 #[component]
-pub fn MaximizeIcon(
-    #[props(default = 13)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn MaximizeIcon(#[props(default = 13)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -79,10 +70,7 @@ pub fn MaximizeIcon(
 
 /// Window restore icon (overlapping squares).
 #[component]
-pub fn RestoreIcon(
-    #[props(default = 13)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn RestoreIcon(#[props(default = 13)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -103,10 +91,7 @@ pub fn RestoreIcon(
 
 /// Window / dialog close icon (X).
 #[component]
-pub fn CloseIcon(
-    #[props(default = 14)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn CloseIcon(#[props(default = 14)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -127,10 +112,7 @@ pub fn CloseIcon(
 
 /// New note / file plus icon.
 #[component]
-pub fn FilePlusIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn FilePlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -201,10 +183,7 @@ pub fn FolderOpenIcon(
 
 /// Save icon (floppy disk).
 #[component]
-pub fn SaveIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn SaveIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -226,10 +205,7 @@ pub fn SaveIcon(
 
 /// Search / magnifying glass icon.
 #[component]
-pub fn SearchIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn SearchIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -250,10 +226,7 @@ pub fn SearchIcon(
 
 /// Command palette icon.
 #[component]
-pub fn CommandIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn CommandIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -273,10 +246,7 @@ pub fn CommandIcon(
 
 /// Settings / gear icon.
 #[component]
-pub fn SettingsIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn SettingsIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -297,10 +267,7 @@ pub fn SettingsIcon(
 
 /// Left sidebar toggle icon.
 #[component]
-pub fn PanelLeftIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn PanelLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -345,10 +312,7 @@ pub fn PanelRightIcon(
 
 /// Knowledge graph / network icon.
 #[component]
-pub fn NetworkIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn NetworkIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -372,10 +336,7 @@ pub fn NetworkIcon(
 
 /// Sun icon (light theme).
 #[component]
-pub fn SunIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn SunIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -403,10 +364,7 @@ pub fn SunIcon(
 
 /// Moon icon (dark theme).
 #[component]
-pub fn MoonIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn MoonIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -426,10 +384,7 @@ pub fn MoonIcon(
 
 /// Info icon.
 #[component]
-pub fn InfoIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn InfoIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -476,10 +431,7 @@ pub fn HelpCircleIcon(
 
 /// Exit / LogOut icon.
 #[component]
-pub fn LogOutIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn LogOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -501,10 +453,7 @@ pub fn LogOutIcon(
 
 /// Home icon.
 #[component]
-pub fn HomeIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn HomeIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -525,10 +474,7 @@ pub fn HomeIcon(
 
 /// Left arrow icon (navigation back).
 #[component]
-pub fn ArrowLeftIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn ArrowLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -573,10 +519,7 @@ pub fn ArrowRightIcon(
 
 /// Plus icon (new tab).
 #[component]
-pub fn PlusIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn PlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -621,10 +564,7 @@ pub fn ChevronsUpDownIcon(
 
 /// Folder icon (explorer tab).
 #[component]
-pub fn FolderIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn FolderIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -644,10 +584,7 @@ pub fn FolderIcon(
 
 /// Tag / Bookmark icon (tags tab).
 #[component]
-pub fn TagIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn TagIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -667,10 +604,7 @@ pub fn TagIcon(
 
 /// Incoming link / backlinks icon.
 #[component]
-pub fn LinkIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn LinkIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -691,10 +625,7 @@ pub fn LinkIcon(
 
 /// Outgoing link icon.
 #[component]
-pub fn LinkOutIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn LinkOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -716,10 +647,7 @@ pub fn LinkOutIcon(
 
 /// Document outline / list icon.
 #[component]
-pub fn ListTreeIcon(
-    #[props(default = 15)] size: u32,
-    #[props(default)] class: String,
-) -> Element {
+pub fn ListTreeIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",

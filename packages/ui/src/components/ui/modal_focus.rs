@@ -13,7 +13,8 @@ use super::script::{Script, component_script};
 // `listenEscape` is set, a document-level keydown listener is attached
 // immediately (before the focus-settle animation frame) so Escape closes the
 // topmost modal even right after open or when focus has blurred outside.
-component_script!(modal_focus_scope_script = r#"
+component_script!(
+    modal_focus_scope_script = r#"
 export async function run(dioxus) {
   const [scopeId, locksScroll, listenEscape] = await dioxus.recv();
   const scope = document.querySelector(`[data-dxui-focus-scope="${scopeId}"]`);
@@ -99,7 +100,8 @@ export async function run(dioxus) {
   const focusLeft = active !== null && active !== document.body && !scope.contains(active);
   if (!focusLeft && previous instanceof HTMLElement && previous.isConnected) previous.focus();
 }
-"#);
+"#
+);
 
 /// Starts the modal focus scope each time `open` turns true, locking page
 /// scroll while it is open when `lock_scroll` is set.
@@ -107,7 +109,7 @@ export async function run(dioxus) {
 /// Returns the value for the content's `data-dxui-focus-scope` attribute.
 #[allow(dead_code)]
 pub(crate) fn use_modal_focus_scope(open: bool, lock_scroll: bool) -> String {
-  use_modal_focus_scope_with_escape(open, lock_scroll, None)
+    use_modal_focus_scope_with_escape(open, lock_scroll, None)
 }
 
 /// Starts the modal focus scope each time `open` turns true, optionally
@@ -117,32 +119,35 @@ pub(crate) fn use_modal_focus_scope(open: bool, lock_scroll: bool) -> String {
 ///
 /// Returns the value for the content's `data-dxui-focus-scope` attribute.
 pub(crate) fn use_modal_focus_scope_with_escape(
-  open: bool,
-  lock_scroll: bool,
-  on_escape: Option<Callback<()>>,
+    open: bool,
+    lock_scroll: bool,
+    on_escape: Option<Callback<()>>,
 ) -> String {
-  let scope_id = use_hook(|| format!("dxui-focus-{}", next_element_id()));
-  let was_open = use_hook(|| Rc::new(Cell::new(false)));
-  let effect_scope_id = scope_id.clone();
+    let scope_id = use_hook(|| format!("dxui-focus-{}", next_element_id()));
+    let was_open = use_hook(|| Rc::new(Cell::new(false)));
+    let effect_scope_id = scope_id.clone();
 
-  use_effect(use_reactive((&open, &on_escape), move |(open, on_escape)| {
-    if open == was_open.replace(open) || !open {
-      return;
-    }
-    let listen_escape = on_escape.is_some();
-    let script = modal_focus_scope_script::start();
-    // A send error means the page already finished the script; nothing to scope.
-    let _ = script.send((effect_scope_id.as_str(), lock_scroll, listen_escape));
-    if let Some(handler) = on_escape {
-      spawn(async move {
-        while let Ok(message) = script.recv::<String>().await {
-          if message == "escape" {
-            handler.call(());
-          }
-        }
-      });
-    }
-  }));
+    use_effect(use_reactive(
+        (&open, &on_escape),
+        move |(open, on_escape)| {
+            if open == was_open.replace(open) || !open {
+                return;
+            }
+            let listen_escape = on_escape.is_some();
+            let script = modal_focus_scope_script::start();
+            // A send error means the page already finished the script; nothing to scope.
+            let _ = script.send((effect_scope_id.as_str(), lock_scroll, listen_escape));
+            if let Some(handler) = on_escape {
+                spawn(async move {
+                    while let Ok(message) = script.recv::<String>().await {
+                        if message == "escape" {
+                            handler.call(());
+                        }
+                    }
+                });
+            }
+        },
+    ));
 
-  scope_id
+    scope_id
 }

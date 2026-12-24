@@ -194,7 +194,10 @@ pub struct CanvasNode {
 
 impl CanvasNode {
     pub fn new(id: String, kind: CanvasNodeKind, x: f64, y: f64, width: f64, height: f64) -> Self {
-        let is_frameless = matches!(kind, CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. });
+        let is_frameless = matches!(
+            kind,
+            CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. }
+        );
         Self {
             id,
             kind,
@@ -487,7 +490,11 @@ impl CanvasDocument {
 }
 
 /// Compute an SVG cubic Bézier path string (`M ... C ...`) between two nodes.
-pub fn cubic_bezier_edge_path(from: &CanvasNode, to: &CanvasNode, edge: &CanvasEdge) -> (String, Vec2) {
+pub fn cubic_bezier_edge_path(
+    from: &CanvasNode,
+    to: &CanvasNode,
+    edge: &CanvasEdge,
+) -> (String, Vec2) {
     let p0 = from.anchor(edge.from_side);
     let p3 = to.anchor(edge.to_side);
     let dist = (p0.distance(p3) * 0.45).clamp(40.0, 180.0);

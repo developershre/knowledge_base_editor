@@ -6,7 +6,8 @@ use super::script::{Script, component_script};
 // Runs for the root's lifetime and finds the trigger and content on every
 // event. Sends "open" or "close" only when the request changes the content's
 // `data-state`. Parts inside a nested root belong to that root.
-component_script!(hover_open_script = r#"
+component_script!(
+    hover_open_script = r#"
 export async function run(dioxus) {
   const [scopeId, openDelayMs, closeDelayMs, closeOnPress, describes] = await dioxus.recv();
   const root = document.querySelector(`[data-dxui-hover-open="${scopeId}"]`);
@@ -103,18 +104,19 @@ export async function run(dioxus) {
   document.removeEventListener("pointerup", onPointerUp, true);
   document.removeEventListener("pointercancel", onPointerUp, true);
 }
-"#);
+"#
+);
 
 /// How a hover-open root times and links its parts.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct HoverOpenOptions {
-  pub(crate) open_delay_ms: u32,
-  pub(crate) close_delay_ms: u32,
-  /// A press on the trigger closes the content, and it stays closed while the
-  /// pointer rests on the trigger.
-  pub(crate) close_on_press: bool,
-  /// The trigger's `aria-describedby` names the content while it is open.
-  pub(crate) describe_trigger: bool,
+    pub(crate) open_delay_ms: u32,
+    pub(crate) close_delay_ms: u32,
+    /// A press on the trigger closes the content, and it stays closed while the
+    /// pointer rests on the trigger.
+    pub(crate) close_on_press: bool,
+    /// The trigger's `aria-describedby` names the content while it is open.
+    pub(crate) describe_trigger: bool,
 }
 
 /// Runs the hover-open script for the component's lifetime. Hover and focus
@@ -124,30 +126,30 @@ pub(crate) struct HoverOpenOptions {
 /// trigger carries `data-dxui-hover-trigger` and the content
 /// `data-dxui-hover-content`.
 pub(crate) fn use_hover_open(
-  on_open_change: Option<EventHandler<bool>>,
-  options: HoverOpenOptions,
+    on_open_change: Option<EventHandler<bool>>,
+    options: HoverOpenOptions,
 ) -> String {
-  let scope_id = use_hook(|| format!("dxui-hover-{}", next_element_id()));
-  let effect_scope_id = scope_id.clone();
+    let scope_id = use_hook(|| format!("dxui-hover-{}", next_element_id()));
+    let effect_scope_id = scope_id.clone();
 
-  use_effect(move || {
-    let script = hover_open_script::start();
-    // A send error means the page already finished the script; nothing to track.
-    let _ = script.send((
-      effect_scope_id.as_str(),
-      options.open_delay_ms,
-      options.close_delay_ms,
-      options.close_on_press,
-      options.describe_trigger,
-    ));
-    spawn(async move {
-      while let Ok(message) = script.recv::<String>().await {
-        if let Some(handler) = on_open_change {
-          handler.call(message == "open");
-        }
-      }
+    use_effect(move || {
+        let script = hover_open_script::start();
+        // A send error means the page already finished the script; nothing to track.
+        let _ = script.send((
+            effect_scope_id.as_str(),
+            options.open_delay_ms,
+            options.close_delay_ms,
+            options.close_on_press,
+            options.describe_trigger,
+        ));
+        spawn(async move {
+            while let Ok(message) = script.recv::<String>().await {
+                if let Some(handler) = on_open_change {
+                    handler.call(message == "open");
+                }
+            }
+        });
     });
-  });
 
-  scope_id
+    scope_id
 }

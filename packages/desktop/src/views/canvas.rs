@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
 use mindvault_core::{
-    ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind, EdgeStyle,
-    Rect, Vec2, VectorShape, edge_svg_path,
+    edge_svg_path, ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind,
+    EdgeStyle, Rect, Vec2, VectorShape,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::icons::{ArrowLeftIcon, PlusIcon, SaveIcon};
@@ -423,7 +423,9 @@ pub fn CanvasView() -> Element {
         _ => None,
     };
     let sheet_edge_data = match &current_sheet {
-        Some(RightClickSheet::Edge { id, .. }) => doc_read.edges.iter().find(|e| e.id == *id).cloned(),
+        Some(RightClickSheet::Edge { id, .. }) => {
+            doc_read.edges.iter().find(|e| e.id == *id).cloned()
+        }
         _ => None,
     };
     let (guide_x, guide_y) = match &current_drag {

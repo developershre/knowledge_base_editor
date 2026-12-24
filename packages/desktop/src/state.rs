@@ -1,9 +1,7 @@
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use mindvault_core::{
-    DocumentKind, VaultInfo, VaultManager, VaultNode, replace_block_raw,
-};
+use mindvault_core::{replace_block_raw, DocumentKind, VaultInfo, VaultManager, VaultNode};
 use mindvault_storage::{
     BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
     VaultDatabase, VaultStats,
@@ -257,11 +255,33 @@ impl WorkspaceState {
             editing_block_draft: use_signal(String::new),
         };
 
-        if let Some(vault_path) = last_vault {
+        if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
             state.open_vault_path(vault_path);
+        } else {
+            state.ensure_workspace();
         }
 
         state
+    }
+
+    /// Return the default local workspace folder so users can create notes and canvases without picking a vault.
+    fn default_workspace_dir() -> PathBuf {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("Orynthia").join("Workspace")
+    }
+
+    /// Ensure a workspace directory is active, creating and opening the default workspace if needed.
+    pub fn ensure_workspace(&mut self) -> bool {
+        if (self.vault)().is_some() {
+            return true;
+        }
+        let dir = Self::default_workspace_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        self.open_vault_path(dir);
+        (self.vault)().is_some()
     }
 
     /// Persist a global app setting in `app.sqlite`.
@@ -495,7 +515,10 @@ impl WorkspaceState {
     /// Open any supported document (Markdown, YAML, TXT, PDF) in the active tab or reuse existing tab.
     pub fn open_note(&mut self, rel_path: PathBuf) {
         let mut tabs = (self.open_tabs)();
-        if let Some(existing_idx) = tabs.iter().position(|t| matches!(t, TabItem::Document { rel_path: p, .. } if p == &rel_path)) {
+        if let Some(existing_idx) = tabs
+            .iter()
+            .position(|t| matches!(t, TabItem::Document { rel_path: p, .. } if p == &rel_path))
+        {
             self.active_tab_index.set(existing_idx);
             self.open_note_in_current_tab(rel_path);
             return;
@@ -629,11 +652,8 @@ impl WorkspaceState {
 
     /// Create a new Markdown note in the current vault, index it in SQLite, and open it.
     pub fn create_new_note(&mut self, title: String) -> bool {
-        if (self.vault)().is_none() {
-            self.open_vault_dialog();
-            if (self.vault)().is_none() {
-                return false;
-            }
+        if !self.ensure_workspace() {
+            return false;
         }
         let Some(info) = (self.vault)() else {
             return false;
@@ -642,7 +662,8 @@ impl WorkspaceState {
             Ok(rel_path) => {
                 if let Some(database) = (self.db)() {
                     if let Ok(content) = VaultManager::read_note(&info.root_path, &rel_path) {
-                        let _ = database.index_document(&rel_path, DocumentKind::Markdown, &content);
+                        let _ =
+                            database.index_document(&rel_path, DocumentKind::Markdown, &content);
                     }
                 }
                 self.refresh_tree();
@@ -658,11 +679,8 @@ impl WorkspaceState {
 
     /// Create a new `.canvas` vector document in the current vault, index it, and open it.
     pub fn create_new_canvas(&mut self, title: String) -> bool {
-        if (self.vault)().is_none() {
-            self.open_vault_dialog();
-            if (self.vault)().is_none() {
-                return false;
-            }
+        if !self.ensure_workspace() {
+            return false;
         }
         let Some(info) = (self.vault)() else {
             return false;
@@ -692,11 +710,8 @@ impl WorkspaceState {
 
     /// Immediately create an untitled Markdown note inside an optional relative folder.
     pub fn create_untitled_note_in(&mut self, dir: Option<PathBuf>) -> bool {
-        if (self.vault)().is_none() {
-            self.open_vault_dialog();
-            if (self.vault)().is_none() {
-                return false;
-            }
+        if !self.ensure_workspace() {
+            return false;
         }
         let Some(info) = (self.vault)() else {
             return false;
@@ -723,7 +738,8 @@ impl WorkspaceState {
             Ok(rel_path) => {
                 if let Some(database) = (self.db)() {
                     if let Ok(content) = VaultManager::read_note(&info.root_path, &rel_path) {
-                        let _ = database.index_document(&rel_path, DocumentKind::Markdown, &content);
+                        let _ =
+                            database.index_document(&rel_path, DocumentKind::Markdown, &content);
                     }
                 }
                 self.refresh_tree();
@@ -744,11 +760,8 @@ impl WorkspaceState {
 
     /// Immediately create a blank untitled `.canvas` file inside an optional relative folder.
     pub fn create_untitled_canvas_in(&mut self, dir: Option<PathBuf>) -> bool {
-        if (self.vault)().is_none() {
-            self.open_vault_dialog();
-            if (self.vault)().is_none() {
-                return false;
-            }
+        if !self.ensure_workspace() {
+            return false;
         }
         let Some(info) = (self.vault)() else {
             return false;
@@ -882,7 +895,9 @@ impl WorkspaceState {
             return;
         }
         let mut tabs = (self.open_tabs)();
-        tabs.retain(|t| !matches!(t, TabItem::Document { rel_path: p, .. } if p.starts_with(&rel_path)));
+        tabs.retain(
+            |t| !matches!(t, TabItem::Document { rel_path: p, .. } if p.starts_with(&rel_path)),
+        );
         if tabs.is_empty() {
             tabs.push(TabItem::NewTab);
         }
@@ -951,11 +966,8 @@ impl WorkspaceState {
 
     /// Create a new folder in the current vault.
     pub fn create_new_folder(&mut self, name: String) -> bool {
-        if (self.vault)().is_none() {
-            self.open_vault_dialog();
-            if (self.vault)().is_none() {
-                return false;
-            }
+        if !self.ensure_workspace() {
+            return false;
         }
         let Some(info) = (self.vault)() else {
             return false;

@@ -11,7 +11,8 @@ use super::script::{Script, component_script};
 // leaves `tabindex` alone, so every enabled item stays in the Tab order. Sends
 // the `data-value` of a clicked item, and of a newly focused item when
 // selection follows focus.
-component_script!(roving_group_script = r#"
+component_script!(
+    roving_group_script = r#"
 export async function run(dioxus) {
   const scopeId = await dioxus.recv();
   const root = document.querySelector(`[data-dxui-roving-group="${scopeId}"]`);
@@ -114,23 +115,24 @@ export async function run(dioxus) {
   await ended;
   observer.disconnect();
 }
-"#);
+"#
+);
 
 /// Builds a trigger or panel id for a group part. Characters that are not
 /// ASCII letters, digits, `-`, or `_` become `-` so the id is a valid IDREF.
 pub(crate) fn group_part_id(base_id: &str, part: &str, value: &str) -> String {
-  let value: String = value
-    .chars()
-    .map(|character| {
-      if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
-        character
-      } else {
-        '-'
-      }
-    })
-    .collect();
+    let value: String = value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect();
 
-  format!("{base_id}-{part}-{value}")
+    format!("{base_id}-{part}-{value}")
 }
 
 /// Runs the roving group script for the component's lifetime. Clicks, and
@@ -139,21 +141,21 @@ pub(crate) fn group_part_id(base_id: &str, part: &str, value: &str) -> String {
 ///
 /// Returns the value for the root's `data-dxui-roving-group` attribute.
 pub(crate) fn use_roving_group(on_activate: Option<EventHandler<String>>) -> String {
-  let scope_id = use_hook(|| format!("dxui-roving-group-{}", next_element_id()));
-  let effect_scope_id = scope_id.clone();
+    let scope_id = use_hook(|| format!("dxui-roving-group-{}", next_element_id()));
+    let effect_scope_id = scope_id.clone();
 
-  use_effect(move || {
-    let script = roving_group_script::start();
-    // A send error means the page already finished the script; nothing to track.
-    let _ = script.send(effect_scope_id.as_str());
-    spawn(async move {
-      while let Ok(value) = script.recv::<String>().await {
-        if let Some(handler) = on_activate {
-          handler.call(value);
-        }
-      }
+    use_effect(move || {
+        let script = roving_group_script::start();
+        // A send error means the page already finished the script; nothing to track.
+        let _ = script.send(effect_scope_id.as_str());
+        spawn(async move {
+            while let Ok(value) = script.recv::<String>().await {
+                if let Some(handler) = on_activate {
+                    handler.call(value);
+                }
+            }
+        });
     });
-  });
 
-  scope_id
+    scope_id
 }

@@ -243,12 +243,9 @@ impl VaultDatabase {
     /// Return aggregate SQLite index statistics.
     pub fn stats(&self) -> Result<VaultStats, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let notes_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
-        let links_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM links", [], |r| r.get(0))?;
-        let tags_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
+        let notes_count: i64 = conn.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
+        let links_count: i64 = conn.query_row("SELECT COUNT(*) FROM links", [], |r| r.get(0))?;
+        let tags_count: i64 = conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
         Ok(VaultStats {
             notes_count: notes_count as usize,
             links_count: links_count as usize,

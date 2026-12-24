@@ -3,50 +3,9 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::CoreError;
+use crate::{CoreError, DocumentKind};
 
 const MINDVAULT_DIR: &str = ".mindvault";
-
-/// Supported document formats for vault scanning and previewing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DocumentKind {
-    Markdown,
-    Yaml,
-    Text,
-    Pdf,
-    Canvas,
-}
-
-impl DocumentKind {
-    /// Detect document kind from a file path extension.
-    pub fn from_path(path: &Path) -> Option<Self> {
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        match ext.as_str() {
-            "md" | "markdown" => Some(Self::Markdown),
-            "yaml" | "yml" => Some(Self::Yaml),
-            "txt" | "log" | "csv" | "toml" | "json" => Some(Self::Text),
-            "pdf" => Some(Self::Pdf),
-            "canvas" => Some(Self::Canvas),
-            _ => None,
-        }
-    }
-
-    /// Short uppercase badge label for UI display.
-    pub const fn badge_label(self) -> &'static str {
-        match self {
-            Self::Markdown => "MD",
-            Self::Yaml => "YAML",
-            Self::Text => "TXT",
-            Self::Pdf => "PDF",
-            Self::Canvas => "CANVAS",
-        }
-    }
-
-    /// Whether this document format can be edited inline and saved back to disk.
-    pub const fn is_editable(self) -> bool {
-        !matches!(self, Self::Pdf)
-    }
-}
 
 /// Loaded document payload ready for preview and editing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +89,9 @@ impl VaultManager {
 
         let sanitized = sanitize_name(trimmed);
         if sanitized.is_empty() {
-            return Err(CoreError::InvalidPath("Note title has no valid characters".into()));
+            return Err(CoreError::InvalidPath(
+                "Note title has no valid characters".into(),
+            ));
         }
 
         let file_name = if sanitized.to_lowercase().ends_with(".md") {
@@ -176,7 +137,9 @@ impl VaultManager {
 
         let sanitized = sanitize_name(trimmed);
         if sanitized.is_empty() {
-            return Err(CoreError::InvalidPath("Canvas name has no valid characters".into()));
+            return Err(CoreError::InvalidPath(
+                "Canvas name has no valid characters".into(),
+            ));
         }
 
         let file_name = if sanitized.to_lowercase().ends_with(".canvas") {
@@ -232,7 +195,10 @@ impl VaultManager {
         let stem_input = trimmed
             .strip_suffix(&ext_suffix)
             .or_else(|| {
-                if trimmed.to_ascii_lowercase().ends_with(&ext_suffix.to_ascii_lowercase()) {
+                if trimmed
+                    .to_ascii_lowercase()
+                    .ends_with(&ext_suffix.to_ascii_lowercase())
+                {
                     Some(&trimmed[..trimmed.len() - ext_suffix.len()])
                 } else {
                     None
@@ -242,7 +208,9 @@ impl VaultManager {
 
         let sanitized = sanitize_name(stem_input);
         if sanitized.is_empty() {
-            return Err(CoreError::InvalidPath("Title has no valid characters".into()));
+            return Err(CoreError::InvalidPath(
+                "Title has no valid characters".into(),
+            ));
         }
 
         let file_name = format!("{sanitized}.{ext}");
@@ -299,7 +267,9 @@ impl VaultManager {
 
         let sanitized = sanitize_name(trimmed);
         if sanitized.is_empty() {
-            return Err(CoreError::InvalidPath("Folder name has no valid characters".into()));
+            return Err(CoreError::InvalidPath(
+                "Folder name has no valid characters".into(),
+            ));
         }
 
         let rel_path = match relative_dir {
@@ -342,7 +312,10 @@ impl VaultManager {
             DocumentKind::Pdf => {
                 let extracted = match pdf_extract::extract_text(&full_path) {
                     Ok(text) if !text.trim().is_empty() => text,
-                    Ok(_) => "No extractable text found in this PDF (it may contain scanned images).".to_string(),
+                    Ok(_) => {
+                        "No extractable text found in this PDF (it may contain scanned images)."
+                            .to_string()
+                    }
                     Err(err) => format!("Could not extract text from PDF: {err}"),
                 };
                 Ok(DocumentContent {
@@ -351,7 +324,10 @@ impl VaultManager {
                     editable: false,
                 })
             }
-            DocumentKind::Markdown | DocumentKind::Yaml | DocumentKind::Text | DocumentKind::Canvas => {
+            DocumentKind::Markdown
+            | DocumentKind::Yaml
+            | DocumentKind::Text
+            | DocumentKind::Canvas => {
                 let bytes = fs::read(&full_path)?;
                 let text = String::from_utf8_lossy(&bytes).into_owned();
                 Ok(DocumentContent {

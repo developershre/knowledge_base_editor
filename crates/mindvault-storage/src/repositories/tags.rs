@@ -17,7 +17,10 @@ impl TagRepository {
         tx.execute("DELETE FROM note_tags WHERE note_id = ?1", params![note_id])?;
         let unique_tags: HashSet<String> = tags.into_iter().collect();
         for tag in unique_tags {
-            tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![tag])?;
+            tx.execute(
+                "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                params![tag],
+            )?;
             let tag_id: i64 =
                 tx.query_row("SELECT id FROM tags WHERE name = ?1", params![tag], |r| {
                     r.get(0)

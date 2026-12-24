@@ -56,9 +56,8 @@ impl LinkRepository {
         // Include aliases
         {
             let mut stmt = tx.prepare("SELECT note_id, alias FROM aliases")?;
-            let rows = stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             for row in rows {
                 let (note_id, alias) = row?;
                 target_map.entry(alias.to_lowercase()).or_insert(note_id);

@@ -6163,6 +6163,9 @@ name = "web"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "mindvault-core",
+ "serde",
+ "serde_json",
  "ui",
 ]
 

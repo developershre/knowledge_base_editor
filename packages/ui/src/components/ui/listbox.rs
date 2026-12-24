@@ -13,7 +13,8 @@ use super::script::{Script, component_script};
 // `data-value`, empty for menu items. A submenu (RFC 0067) is a nested menu
 // with its own script: each script acts on the items whose closest
 // `[data-dxui-listbox]` is its own, and ignores keys from a nested menu.
-component_script!(listbox_script = r#"
+component_script!(
+    listbox_script = r#"
 export async function run(dioxus) {
   const [scopeId, anchorId, mode] = await dioxus.recv();
   const listbox = document.querySelector(`[data-dxui-listbox="${scopeId}"]`);
@@ -268,45 +269,46 @@ export async function run(dioxus) {
     if (!focusLeft && returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
   }
 }
-"#);
+"#
+);
 
 /// How the listbox script reads keys and shows the highlighted item.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ListboxMode {
-  /// Select: starts on the selected option, handles Home, End, Space, and
-  /// typeahead.
-  Select,
-  /// Combobox: starts without a highlight and leaves typing to the input.
-  Combobox,
-  /// Command: like Select for Home and End, but leaves typing to the input
-  /// and goes back to the first option when the query changes.
-  Command,
-  /// Menu: focuses the first item, moves DOM focus with wrapping arrows, Home,
-  /// End, and typeahead, activates items by clicking them, and returns focus
-  /// on close.
-  Menu,
+    /// Select: starts on the selected option, handles Home, End, Space, and
+    /// typeahead.
+    Select,
+    /// Combobox: starts without a highlight and leaves typing to the input.
+    Combobox,
+    /// Command: like Select for Home and End, but leaves typing to the input
+    /// and goes back to the first option when the query changes.
+    Command,
+    /// Menu: focuses the first item, moves DOM focus with wrapping arrows, Home,
+    /// End, and typeahead, activates items by clicking them, and returns focus
+    /// on close.
+    Menu,
 }
 
 impl ListboxMode {
-  fn name(self) -> &'static str {
-    match self {
-      Self::Select => "select",
-      Self::Combobox => "combobox",
-      Self::Command => "command",
-      Self::Menu => "menu",
+    fn name(self) -> &'static str {
+        match self {
+            Self::Select => "select",
+            Self::Combobox => "combobox",
+            Self::Command => "command",
+            Self::Menu => "menu",
+        }
     }
-  }
 
-  /// Select, Combobox, and Command read keys from their anchor; menus read them from
-  /// the focused item and also run without an anchor.
-  fn needs_anchor(self) -> bool {
-    match self {
-      Self::Select => true,
-      Self::Combobox => true,
-      Self::Command => true,
-      Self::Menu => false,
+    /// Select, Combobox, and Command read keys from their anchor; menus read them from
+    /// the focused item and also run without an anchor.
+    fn needs_anchor(self) -> bool {
+        match self {
+            Self::Select => true,
+            Self::Combobox => true,
+            Self::Command => true,
+            Self::Menu => false,
+        }
     }
-  }
 }
 
 /// Runs the listbox script each time `open` turns true, with an `anchor_id`
@@ -316,37 +318,40 @@ impl ListboxMode {
 ///
 /// Returns the value for the content's `data-dxui-listbox` attribute.
 pub(crate) fn use_listbox(
-  open: bool,
-  anchor_id: Option<String>,
-  mode: ListboxMode,
-  on_value_change: Option<EventHandler<String>>,
-  on_open_change: Option<EventHandler<bool>>,
+    open: bool,
+    anchor_id: Option<String>,
+    mode: ListboxMode,
+    on_value_change: Option<EventHandler<String>>,
+    on_open_change: Option<EventHandler<bool>>,
 ) -> String {
-  let scope_id = use_hook(|| format!("dxui-listbox-{}", next_element_id()));
-  let was_open = use_hook(|| Rc::new(Cell::new(false)));
-  let effect_scope_id = scope_id.clone();
+    let scope_id = use_hook(|| format!("dxui-listbox-{}", next_element_id()));
+    let was_open = use_hook(|| Rc::new(Cell::new(false)));
+    let effect_scope_id = scope_id.clone();
 
-  use_effect(use_reactive(
-    (&open, &anchor_id, &on_value_change, &on_open_change),
-    move |(open, anchor_id, on_value_change, on_open_change)| {
-      if open == was_open.replace(open) || !open || (anchor_id.is_none() && mode.needs_anchor()) {
-        return;
-      }
-      let script = listbox_script::start();
-      // A send error means the page already finished the script; nothing to track.
-      let _ = script.send((effect_scope_id.as_str(), anchor_id.as_deref(), mode.name()));
-      spawn(async move {
-        while let Ok(value) = script.recv::<String>().await {
-          if let Some(handler) = on_value_change {
-            handler.call(value);
-          }
-          if let Some(handler) = on_open_change {
-            handler.call(false);
-          }
-        }
-      });
-    },
-  ));
+    use_effect(use_reactive(
+        (&open, &anchor_id, &on_value_change, &on_open_change),
+        move |(open, anchor_id, on_value_change, on_open_change)| {
+            if open == was_open.replace(open)
+                || !open
+                || (anchor_id.is_none() && mode.needs_anchor())
+            {
+                return;
+            }
+            let script = listbox_script::start();
+            // A send error means the page already finished the script; nothing to track.
+            let _ = script.send((effect_scope_id.as_str(), anchor_id.as_deref(), mode.name()));
+            spawn(async move {
+                while let Ok(value) = script.recv::<String>().await {
+                    if let Some(handler) = on_value_change {
+                        handler.call(value);
+                    }
+                    if let Some(handler) = on_open_change {
+                        handler.call(false);
+                    }
+                }
+            });
+        },
+    ));
 
-  scope_id
+    scope_id
 }

@@ -1,9 +1,6 @@
 use dioxus::prelude::*;
-use mindvault_core::{
-    BlockKind, DocumentBlock, InlineSpan, YamlEntry, parse_document_blocks,
-};
+use mindvault_core::{parse_document_blocks, BlockKind, DocumentBlock, InlineSpan, YamlEntry};
 use ui::components::ui::badge::{Badge, BadgeVariant};
-use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
 
@@ -73,7 +70,7 @@ pub fn DocumentView() -> Element {
                                 }
                             } else if mode == EditorMode::Hybrid && show_hint {
                                 div { class: "mb-2 text-[11px] text-muted-foreground/75 select-none",
-                                    "Click any block to edit its raw format, then click Done (or press Ctrl+Enter) to return to preview."
+                                    "Click any block to edit its raw format; click outside to return to preview."
                                 }
                             }
 
@@ -107,94 +104,14 @@ fn BlockItem(block: DocumentBlock, editable: bool) -> Element {
         let rows = draft.lines().count().clamp(2, 18);
 
         return rsx! {
-            div { class: "rounded-lg border border-primary/40 bg-muted/25 p-2.5 space-y-2",
-                // Mini formatting bar for the active raw block
-                div { class: "flex items-center justify-between gap-2 pb-1.5 border-b border-border/60",
-                    div { class: "flex items-center gap-1",
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs font-bold",
-                            title: "Bold (**text**)",
-                            onclick: move |_| {
-                                let cur = (state.editing_block_draft)();
-                                state.editing_block_draft.set(format!("**{cur}**"));
-                            },
-                            "B"
-                        }
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs italic",
-                            title: "Italic (*text*)",
-                            onclick: move |_| {
-                                let cur = (state.editing_block_draft)();
-                                state.editing_block_draft.set(format!("*{cur}*"));
-                            },
-                            "I"
-                        }
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs font-mono",
-                            title: "Inline Code (`code`)",
-                            onclick: move |_| {
-                                let cur = (state.editing_block_draft)();
-                                state.editing_block_draft.set(format!("`{cur}`"));
-                            },
-                            "</>"
-                        }
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs",
-                            title: "Heading (# )",
-                            onclick: move |_| {
-                                let cur = (state.editing_block_draft)();
-                                if !cur.starts_with("# ") {
-                                    state.editing_block_draft.set(format!("# {cur}"));
-                                }
-                            },
-                            "H1"
-                        }
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs",
-                            title: "Bullet List (- )",
-                            onclick: move |_| {
-                                let cur = (state.editing_block_draft)();
-                                if !cur.starts_with("- ") {
-                                    state.editing_block_draft.set(format!("- {cur}"));
-                                }
-                            },
-                            "List"
-                        }
-                    }
-
-                    div { class: "flex items-center gap-1.5",
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2 text-xs",
-                            onclick: move |_| state.cancel_block_edit(),
-                            "Cancel"
-                        }
-                        Button {
-                            size: ButtonSize::Sm,
-                            class: "h-6 px-2.5 text-xs",
-                            onclick: move |_| state.commit_block_edit(),
-                            "Done"
-                        }
-                    }
-                }
-
+            div { class: "rounded-lg border border-primary/60 bg-muted/30 p-2",
                 textarea {
                     value: "{draft}",
                     rows: "{rows}",
                     autofocus: true,
-                    class: "w-full resize-y bg-background text-foreground rounded border border-input p-2.5 font-mono text-sm leading-relaxed focus:outline-none focus:ring-1 focus:ring-ring",
+                    class: "w-full bg-transparent font-mono text-xs text-foreground outline-none resize-y leading-relaxed",
                     oninput: move |e| state.editing_block_draft.set(e.value()),
+                    onblur: move |_| state.commit_block_edit(),
                     onkeydown: move |e: KeyboardEvent| {
                         if e.key() == Key::Escape {
                             e.stop_propagation();
@@ -240,7 +157,9 @@ fn render_block_preview(kind: &BlockKind) -> Element {
             YamlCard { title: "YAML", entries: entries.clone() }
         },
         BlockKind::Heading { level, text } => match level {
-            1 => rsx! { h1 { class: "text-2xl font-bold tracking-tight pb-1 border-b border-border", "{text}" } },
+            1 => {
+                rsx! { h1 { class: "text-2xl font-bold tracking-tight pb-1 border-b border-border", "{text}" } }
+            }
             2 => rsx! { h2 { class: "text-xl font-semibold tracking-tight pt-1", "{text}" } },
             3 => rsx! { h3 { class: "text-lg font-semibold", "{text}" } },
             _ => rsx! { h4 { class: "text-base font-semibold text-foreground/90", "{text}" } },

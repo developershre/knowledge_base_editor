@@ -1,6 +1,7 @@
 pub mod canvas;
 pub mod document;
 pub mod error;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
 
 pub use canvas::{
@@ -8,8 +9,9 @@ pub use canvas::{
     EdgeStyle, Rect, Vec2, VectorShape, cubic_bezier_edge_path, edge_svg_path,
 };
 pub use document::{
-    BlockKind, DocumentBlock, InlineSpan, ListItem, YamlEntry, parse_document_blocks,
-    replace_block_raw,
+    BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry,
+    parse_document_blocks, replace_block_raw,
 };
 pub use error::CoreError;
-pub use vault::{DocumentContent, DocumentKind, VaultInfo, VaultManager, VaultNode};
+#[cfg(not(target_arch = "wasm32"))]
+pub use vault::{DocumentContent, VaultInfo, VaultManager, VaultNode};

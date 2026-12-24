@@ -2,16 +2,17 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::element_id::next_element_id;
+use super::layer::use_layer;
 use super::overlay::{DismissBehavior, OverlayAlign, OverlaySide};
 use super::script::{Script, component_script};
-use super::layer::use_layer;
 use dioxus::prelude::*;
 
 // Places anchored content with the flip and shift rules of
 // `compute_overlay_placement`, done in the page to avoid a round trip per
 // layout change, updates placement while open when a virtual `anchor_rect`
 // moves, and reports Escape and outside interactions to Rust.
-component_script!(anchored_overlay_script = r#"
+component_script!(
+    anchored_overlay_script = r#"
 export async function run(dioxus) {
   const [scopeId, anchorId, preferredSide, align, offset, point, initialRect] = await dioxus.recv();
   const content = document.querySelector(`[data-dxui-anchored="${scopeId}"]`);
@@ -130,47 +131,48 @@ export async function run(dioxus) {
   Object.assign(content.style, { position: "", margin: "", left: "", top: "" });
   content.style.removeProperty("--dxui-anchor-width");
 }
-"#);
+"#
+);
 
 /// Where anchored content goes relative to the element with id `anchor_id`, a
 /// virtual viewport rectangle `anchor_rect` (`(left, top, width, height)`), or
 /// the viewport point `anchor_point` when there is no anchor element.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AnchoredPlacement {
-  pub anchor_id: Option<String>,
-  pub anchor_point: Option<(f64, f64)>,
-  pub anchor_rect: Option<(f64, f64, f64, f64)>,
-  pub side: OverlaySide,
-  pub align: OverlayAlign,
-  pub side_offset: i32,
+    pub anchor_id: Option<String>,
+    pub anchor_point: Option<(f64, f64)>,
+    pub anchor_rect: Option<(f64, f64, f64, f64)>,
+    pub side: OverlaySide,
+    pub align: OverlayAlign,
+    pub side_offset: i32,
 }
 
 fn side_name(side: OverlaySide) -> &'static str {
-  match side {
-    OverlaySide::Top => "top",
-    OverlaySide::Right => "right",
-    OverlaySide::Bottom => "bottom",
-    OverlaySide::Left => "left",
-    OverlaySide::Inline => "inline",
-  }
+    match side {
+        OverlaySide::Top => "top",
+        OverlaySide::Right => "right",
+        OverlaySide::Bottom => "bottom",
+        OverlaySide::Left => "left",
+        OverlaySide::Inline => "inline",
+    }
 }
 
 fn align_name(align: OverlayAlign) -> &'static str {
-  match align {
-    OverlayAlign::Start => "start",
-    OverlayAlign::Center => "center",
-    OverlayAlign::End => "end",
-  }
+    match align {
+        OverlayAlign::Start => "start",
+        OverlayAlign::Center => "center",
+        OverlayAlign::End => "end",
+    }
 }
 
 /// Whether a message from `anchored_overlay_script` should close the overlay.
 fn dismisses(dismiss: &DismissBehavior, message: &str) -> bool {
-  match message {
-    "escape" => dismiss.escape_key,
-    "pointer-outside" => dismiss.outside_pointer,
-    "focus-outside" => dismiss.focus_outside,
-    _ => false,
-  }
+    match message {
+        "escape" => dismiss.escape_key,
+        "pointer-outside" => dismiss.outside_pointer,
+        "focus-outside" => dismiss.focus_outside,
+        _ => false,
+    }
 }
 
 /// Positions content next to its anchor and requests close on the dismissal
@@ -180,61 +182,62 @@ fn dismisses(dismiss: &DismissBehavior, message: &str) -> bool {
 ///
 /// Returns the value for the content's `data-dxui-anchored` attribute.
 pub(crate) fn use_anchored_overlay(
-  open: bool,
-  placement: AnchoredPlacement,
-  dismiss: DismissBehavior,
-  on_open_change: Option<EventHandler<bool>>,
+    open: bool,
+    placement: AnchoredPlacement,
+    dismiss: DismissBehavior,
+    on_open_change: Option<EventHandler<bool>>,
 ) -> String {
-  let scope_id = use_hook(|| format!("dxui-anchored-{}", next_element_id()));
-  let was_open = use_hook(|| Rc::new(Cell::new(false)));
-  let channel = use_hook(|| Rc::new(RefCell::new(None::<Rc<Script>>)));
-  let sent_rect = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64, f64, f64)>)));
-  // Counted among the open overlays, so a dialog under it leaves Escape to
-  // it; menus and submenus share Escape through their own scripts.
-  use_layer(open);
-  let effect_scope_id = scope_id.clone();
+    let scope_id = use_hook(|| format!("dxui-anchored-{}", next_element_id()));
+    let was_open = use_hook(|| Rc::new(Cell::new(false)));
+    let channel = use_hook(|| Rc::new(RefCell::new(None::<Rc<Script>>)));
+    let sent_rect = use_hook(|| Rc::new(RefCell::new(None::<(f64, f64, f64, f64)>)));
+    // Counted among the open overlays, so a dialog under it leaves Escape to
+    // it; menus and submenus share Escape through their own scripts.
+    use_layer(open);
+    let effect_scope_id = scope_id.clone();
 
-  use_effect(use_reactive(
-    (&open, &placement, &dismiss, &on_open_change),
-    move |(open, placement, dismiss, on_open_change)| {
-      if !open {
-        was_open.set(false);
-        *channel.borrow_mut() = None;
-        *sent_rect.borrow_mut() = None;
-        return;
-      }
-      if was_open.replace(true) {
-        if placement.anchor_rect != *sent_rect.borrow()
-          && let Some(rect) = placement.anchor_rect
-          && let Some(script) = channel.borrow().clone()
-        {
-          let _ = script.send(rect);
-          *sent_rect.borrow_mut() = Some(rect);
-        }
-        return;
-      }
-      let script = Rc::new(anchored_overlay_script::start());
-      // A send error means the page already finished the script; nothing to place.
-      let _ = script.send((
-        effect_scope_id.as_str(),
-        placement.anchor_id.as_deref(),
-        side_name(placement.side),
-        align_name(placement.align),
-        placement.side_offset,
-        placement.anchor_point,
-        placement.anchor_rect,
-      ));
-      *channel.borrow_mut() = Some(script.clone());
-      *sent_rect.borrow_mut() = placement.anchor_rect;
-      spawn(async move {
-        while let Ok(message) = script.recv::<String>().await {
-          if let Some(handler) = on_open_change.filter(|_| dismisses(&dismiss, &message)) {
-            handler.call(false);
-          }
-        }
-      });
-    },
-  ));
+    use_effect(use_reactive(
+        (&open, &placement, &dismiss, &on_open_change),
+        move |(open, placement, dismiss, on_open_change)| {
+            if !open {
+                was_open.set(false);
+                *channel.borrow_mut() = None;
+                *sent_rect.borrow_mut() = None;
+                return;
+            }
+            if was_open.replace(true) {
+                if placement.anchor_rect != *sent_rect.borrow()
+                    && let Some(rect) = placement.anchor_rect
+                    && let Some(script) = channel.borrow().clone()
+                {
+                    let _ = script.send(rect);
+                    *sent_rect.borrow_mut() = Some(rect);
+                }
+                return;
+            }
+            let script = Rc::new(anchored_overlay_script::start());
+            // A send error means the page already finished the script; nothing to place.
+            let _ = script.send((
+                effect_scope_id.as_str(),
+                placement.anchor_id.as_deref(),
+                side_name(placement.side),
+                align_name(placement.align),
+                placement.side_offset,
+                placement.anchor_point,
+                placement.anchor_rect,
+            ));
+            *channel.borrow_mut() = Some(script.clone());
+            *sent_rect.borrow_mut() = placement.anchor_rect;
+            spawn(async move {
+                while let Ok(message) = script.recv::<String>().await {
+                    if let Some(handler) = on_open_change.filter(|_| dismisses(&dismiss, &message))
+                    {
+                        handler.call(false);
+                    }
+                }
+            });
+        },
+    ));
 
-  scope_id
+    scope_id
 }

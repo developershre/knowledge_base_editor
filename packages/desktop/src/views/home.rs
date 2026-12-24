@@ -9,13 +9,12 @@ use ui::components::ui::context_menu::{
 };
 use ui::components::ui::kbd::Kbd;
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, FilePlusIcon, FolderOpenIcon, NetworkIcon, SaveIcon,
-    SearchIcon,
+    ArrowLeftIcon, ArrowRightIcon, FilePlusIcon, FolderOpenIcon, NetworkIcon, SaveIcon, SearchIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::state::{ActivePage, EditorMode, LeftPanel, WorkspaceState};
-use crate::views::{CanvasView, GraphView, open_settings_window};
+use crate::views::{open_settings_window, CanvasView, GraphView};
 
 /// Primary Obsidian-inspired MindVault workspace view.
 #[component]

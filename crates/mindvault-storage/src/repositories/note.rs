@@ -87,10 +87,7 @@ impl NoteRepository {
     }
 
     /// Delete a note by `file_path` (cascades to links, note_tags, aliases, recent_notes).
-    pub fn delete_by_path_in_tx(
-        tx: &Transaction<'_>,
-        rel_path: &str,
-    ) -> Result<(), StorageError> {
+    pub fn delete_by_path_in_tx(tx: &Transaction<'_>, rel_path: &str) -> Result<(), StorageError> {
         if let Some(note_id) = tx
             .query_row(
                 "SELECT id FROM notes WHERE file_path = ?1",

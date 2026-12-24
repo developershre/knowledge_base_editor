@@ -1,6 +1,48 @@
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::path::Path;
 
-use crate::DocumentKind;
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use serde::{Deserialize, Serialize};
+
+/// Supported document formats for vault scanning and previewing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DocumentKind {
+    Markdown,
+    Yaml,
+    Text,
+    Pdf,
+    Canvas,
+}
+
+impl DocumentKind {
+    /// Detect document kind from a file path extension.
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "md" | "markdown" => Some(Self::Markdown),
+            "yaml" | "yml" => Some(Self::Yaml),
+            "txt" | "log" | "csv" | "toml" | "json" => Some(Self::Text),
+            "pdf" => Some(Self::Pdf),
+            "canvas" => Some(Self::Canvas),
+            _ => None,
+        }
+    }
+
+    /// Short uppercase badge label for UI display.
+    pub const fn badge_label(self) -> &'static str {
+        match self {
+            Self::Markdown => "MD",
+            Self::Yaml => "YAML",
+            Self::Text => "TXT",
+            Self::Pdf => "PDF",
+            Self::Canvas => "CANVAS",
+        }
+    }
+
+    /// Whether this document format can be edited inline and saved back to disk.
+    pub const fn is_editable(self) -> bool {
+        !matches!(self, Self::Pdf)
+    }
+}
 
 /// A key-value entry parsed from YAML frontmatter or a YAML document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,15 +73,34 @@ pub struct ListItem {
 /// Semantic kind of a parsed document block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlockKind {
-    Frontmatter { entries: Vec<YamlEntry> },
-    Heading { level: u8, text: String },
-    Paragraph { spans: Vec<InlineSpan> },
-    List { ordered: bool, items: Vec<ListItem> },
-    Blockquote { text: String },
-    CodeBlock { language: Option<String>, code: String },
+    Frontmatter {
+        entries: Vec<YamlEntry>,
+    },
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Paragraph {
+        spans: Vec<InlineSpan>,
+    },
+    List {
+        ordered: bool,
+        items: Vec<ListItem>,
+    },
+    Blockquote {
+        text: String,
+    },
+    CodeBlock {
+        language: Option<String>,
+        code: String,
+    },
     HorizontalRule,
-    YamlSection { entries: Vec<YamlEntry> },
-    PlainText { text: String },
+    YamlSection {
+        entries: Vec<YamlEntry>,
+    },
+    PlainText {
+        text: String,
+    },
 }
 
 /// A sliceable block of a document, mapping its preview representation back to its exact raw byte range.
@@ -68,7 +129,9 @@ pub fn parse_document_blocks(kind: DocumentKind, content: &str) -> Vec<DocumentB
     match kind {
         DocumentKind::Markdown => parse_markdown_blocks(content),
         DocumentKind::Yaml => parse_yaml_blocks(content),
-        DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas => parse_plaintext_blocks(content),
+        DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas => {
+            parse_plaintext_blocks(content)
+        }
     }
 }
 
@@ -536,12 +599,21 @@ mod tests {
         let blocks = parse_document_blocks(DocumentKind::Markdown, md);
 
         assert_eq!(blocks.len(), 3);
-        assert!(matches!(&blocks[0].kind, BlockKind::Frontmatter { entries } if entries.len() == 2));
-        assert!(matches!(&blocks[1].kind, BlockKind::Heading { level: 1, text } if text == "Heading"));
+        assert!(
+            matches!(&blocks[0].kind, BlockKind::Frontmatter { entries } if entries.len() == 2)
+        );
+        assert!(
+            matches!(&blocks[1].kind, BlockKind::Heading { level: 1, text } if text == "Heading")
+        );
         assert!(matches!(&blocks[2].kind, BlockKind::Paragraph { .. }));
 
         // Edit only the heading block
-        let updated = replace_block_raw(md, blocks[1].raw_start, blocks[1].raw_end, "## Updated Heading");
+        let updated = replace_block_raw(
+            md,
+            blocks[1].raw_start,
+            blocks[1].raw_end,
+            "## Updated Heading",
+        );
         assert!(updated.contains("---\ntitle: Rust"));
         assert!(updated.contains("## Updated Heading"));
         assert!(updated.contains("Hello **world** and [[Memory]]."));
@@ -552,7 +624,11 @@ mod tests {
         let yaml = "name: MindVault\nversion: 1\n\ntags:\n  - rust\n  - dioxus\n";
         let blocks = parse_document_blocks(DocumentKind::Yaml, yaml);
         assert_eq!(blocks.len(), 2);
-        assert!(matches!(&blocks[0].kind, BlockKind::YamlSection { entries } if entries.len() == 2));
-        assert!(matches!(&blocks[1].kind, BlockKind::YamlSection { entries } if entries[0].items == vec!["rust", "dioxus"]));
+        assert!(
+            matches!(&blocks[0].kind, BlockKind::YamlSection { entries } if entries.len() == 2)
+        );
+        assert!(
+            matches!(&blocks[1].kind, BlockKind::YamlSection { entries } if entries[0].items == vec!["rust", "dioxus"])
+        );
     }
 }

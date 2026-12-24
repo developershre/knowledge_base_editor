@@ -1,4 +1,4 @@
-use dioxus::desktop::{Config, DesktopContext, LogicalSize, WindowBuilder, use_window};
+use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use mindvault_core::VaultInfo;
 use mindvault_storage::{VaultDatabase, VaultStats};
@@ -18,8 +18,8 @@ use ui::components::ui::menubar::{
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::switch::Switch;
 use ui::icons::{
-    CommandIcon, FilePlusIcon, FolderOpenIcon, InfoIcon, NetworkIcon, PanelLeftIcon,
-    SettingsIcon, SunIcon,
+    CommandIcon, FilePlusIcon, FolderOpenIcon, InfoIcon, NetworkIcon, PanelLeftIcon, SettingsIcon,
+    SunIcon,
 };
 
 use crate::components::titlebar::WindowCaptionControls;
