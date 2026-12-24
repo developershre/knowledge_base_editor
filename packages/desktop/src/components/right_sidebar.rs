@@ -58,50 +58,50 @@ pub fn RightSidebar() -> Element {
                 class: "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
 
                 // Icon-only panel selector tabs (Obsidian right-panel style)
-                div { class: "h-9 px-2 border-b border-sidebar-border flex items-center gap-1",
+                div { class: "h-10 px-2.5 border-b border-sidebar-border flex items-center gap-1.5",
                     button {
                         r#type: "button",
                         title: "Backlinks",
                         class: if active == RightPanel::Backlinks {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                         } else {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                         },
                         onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
-                        LinkIcon { size: 15 }
+                        LinkIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Outgoing Links",
                         class: if active == RightPanel::Outgoing {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                         } else {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                         },
                         onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
-                        LinkOutIcon { size: 15 }
+                        LinkOutIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Tags & Properties",
                         class: if active == RightPanel::Properties {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                         } else {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                         },
                         onclick: move |_| state.right_panel.set(RightPanel::Properties),
-                        TagIcon { size: 15 }
+                        TagIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Document Outline",
                         class: if active == RightPanel::Outline {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                         } else {
-                            "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                         },
                         onclick: move |_| state.right_panel.set(RightPanel::Outline),
-                        ListTreeIcon { size: 15 }
+                        ListTreeIcon { size: 16 }
                     }
                 }
 
@@ -109,7 +109,7 @@ pub fn RightSidebar() -> Element {
                 if active_note.is_none() {
                     div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2 min-h-0 overflow-hidden",
                         NetworkIcon { size: 18, class: "text-muted-foreground/70" }
-                        p { class: "text-xs text-muted-foreground leading-relaxed max-w-48",
+                        p { class: "text-sm text-muted-foreground leading-relaxed max-w-48",
                             "Open a document to inspect backlinks, links, tags, and outline."
                         }
                     }
@@ -117,16 +117,16 @@ pub fn RightSidebar() -> Element {
                     ScrollArea {
                         orientation: ScrollAreaOrientation::Vertical,
                         class: "flex-1 min-h-0",
-                        ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-2.5 space-y-3",
+                        ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-3 space-y-3",
                             match active {
                                 RightPanel::Backlinks => rsx! {
                                     div { class: "space-y-2",
-                                        div { class: "rounded-lg bg-muted/70 px-2.5 py-1 flex items-center justify-between text-xs font-medium text-foreground",
+                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
                                             span { "Linked mentions" }
                                             span { class: "text-muted-foreground", "{backlinks.len()}" }
                                         }
                                         if backlinks.is_empty() {
-                                            p { class: "px-2 text-xs text-muted-foreground",
+                                            p { class: "px-2 text-sm text-muted-foreground",
                                                 "No backlinks found."
                                             }
                                         } else {
@@ -137,10 +137,10 @@ pub fn RightSidebar() -> Element {
                                                         rsx! {
                                                             button {
                                                                 r#type: "button",
-                                                                class: "w-full text-left px-2 py-1.5 rounded-lg text-xs hover:bg-sidebar-accent/70 transition-colors",
+                                                                class: "w-full text-left px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
                                                                 onclick: move |_| state.open_note(path.clone()),
                                                                 div { class: "font-medium text-foreground truncate", "{bl.source_title}" }
-                                                                div { class: "text-[11px] text-muted-foreground truncate", "[[{bl.target_text}]]" }
+                                                                div { class: "text-xs text-muted-foreground truncate", "[[{bl.target_text}]]" }
                                                             }
                                                         }
                                                     }
@@ -151,12 +151,12 @@ pub fn RightSidebar() -> Element {
                                 },
                                 RightPanel::Outgoing => rsx! {
                                     div { class: "space-y-2",
-                                        div { class: "rounded-lg bg-muted/70 px-2.5 py-1 flex items-center justify-between text-xs font-medium text-foreground",
+                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
                                             span { "Outgoing links" }
                                             span { class: "text-muted-foreground", "{outgoing.len()}" }
                                         }
                                         if outgoing.is_empty() {
-                                            p { class: "px-2 text-xs text-muted-foreground",
+                                            p { class: "px-2 text-sm text-muted-foreground",
                                                 "No outgoing WikiLinks in this document."
                                             }
                                         } else {
@@ -169,7 +169,7 @@ pub fn RightSidebar() -> Element {
                                                         rsx! {
                                                             button {
                                                                 r#type: "button",
-                                                                class: "w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs hover:bg-sidebar-accent/70 transition-colors",
+                                                                class: "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-sm hover:bg-sidebar-accent/70 transition-colors",
                                                                 onclick: move |_| {
                                                                     if let Some(p) = target_path.clone() {
                                                                         state.open_note(p);
@@ -183,7 +183,7 @@ pub fn RightSidebar() -> Element {
                                                                 }
                                                                 Badge {
                                                                     variant: if resolved { BadgeVariant::Secondary } else { BadgeVariant::Outline },
-                                                                    class: "text-[9px] px-1.5 py-0 shrink-0",
+                                                                    class: "text-[10px] px-1.5 py-0 shrink-0",
                                                                     if resolved { "Linked" } else { "Create" }
                                                                 }
                                                             }
@@ -196,16 +196,16 @@ pub fn RightSidebar() -> Element {
                                 },
                                 RightPanel::Properties => rsx! {
                                     div { class: "space-y-2",
-                                        div { class: "rounded-lg bg-muted/70 px-2.5 py-1 flex items-center justify-between text-xs font-medium text-foreground",
+                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
                                             span { "Indexed tags" }
                                             span { class: "text-muted-foreground", "{tags.len()}" }
                                         }
                                         if tags.is_empty() {
-                                            p { class: "px-2 text-xs text-muted-foreground", "No tags found." }
+                                            p { class: "px-2 text-sm text-muted-foreground", "No tags found." }
                                         } else {
                                             div { class: "flex flex-wrap gap-1 px-1",
                                                 for tag in tags {
-                                                    Badge { variant: BadgeVariant::Secondary, class: "text-xs font-mono",
+                                                    Badge { variant: BadgeVariant::Secondary, class: "text-sm font-mono",
                                                         "#{tag}"
                                                     }
                                                 }
@@ -215,12 +215,12 @@ pub fn RightSidebar() -> Element {
                                 },
                                 RightPanel::Outline => rsx! {
                                     div { class: "space-y-2",
-                                        div { class: "rounded-lg bg-muted/70 px-2.5 py-1 flex items-center justify-between text-xs font-medium text-foreground",
+                                        div { class: "rounded-md bg-muted/70 px-3 py-1.5 flex items-center justify-between text-sm font-medium text-foreground",
                                             span { "Outline" }
                                             span { class: "text-muted-foreground", "{headings.len()}" }
                                         }
                                         if headings.is_empty() {
-                                            p { class: "px-2 text-xs text-muted-foreground",
+                                            p { class: "px-2 text-sm text-muted-foreground",
                                                 "No headings in this document."
                                             }
                                         } else {
@@ -231,7 +231,7 @@ pub fn RightSidebar() -> Element {
                                                         rsx! {
                                                             div {
                                                                 style: "padding-left: {pad}px;",
-                                                                class: "py-1 pr-2 rounded-lg text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 truncate",
+                                                                class: "py-1.5 pr-2.5 rounded-md text-sm text-sidebar-foreground/90 hover:bg-sidebar-accent/60 truncate",
                                                                 "{text}"
                                                             }
                                                         }

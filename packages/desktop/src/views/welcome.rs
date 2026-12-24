@@ -44,14 +44,14 @@ pub fn WelcomeView() -> Element {
                         title: "Minimize",
                         class: "h-8 w-9 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| win_min.set_minimized(true),
-                        MinimizeIcon { size: 13 }
+                        MinimizeIcon { size: 14 }
                     }
                     button {
                         r#type: "button",
                         title: "Close",
                         class: "h-8 w-9 inline-flex items-center justify-center text-muted-foreground hover:bg-destructive hover:text-white",
                         onclick: move |_| win_close.close(),
-                        CloseIcon { size: 13 }
+                        CloseIcon { size: 14 }
                     }
                 }
             }
@@ -63,7 +63,7 @@ pub fn WelcomeView() -> Element {
                     img {
                         src: crate::APP_LOGO,
                         alt: "Orynthia",
-                        class: "h-14 w-14 rounded-2xl shadow-md mb-1",
+                        class: "h-14 w-14 rounded-lg shadow-md mb-1",
                     }
                     h1 { class: "text-2xl font-light tracking-[0.22em] text-foreground uppercase",
                         "ORYNTHIA"
@@ -191,7 +191,7 @@ pub fn WelcomeView() -> Element {
                         title: "About Orynthia",
                         class: "h-7 w-7 rounded-full inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.about_open.set(true),
-                        HelpCircleIcon { size: 15 }
+                        HelpCircleIcon { size: 16 }
                     }
                     select {
                         class: "flex-1 h-8 rounded-md border border-border bg-muted/40 px-3 text-xs text-foreground outline-none",

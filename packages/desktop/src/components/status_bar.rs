@@ -26,14 +26,14 @@ pub fn StatusBar() -> Element {
     let dirty = (state.is_dirty)();
 
     rsx! {
-        footer { class: "h-6 shrink-0 border-t border-border/60 bg-background px-3 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
-            div { class: "flex items-center gap-3",
+        footer { class: "h-7 shrink-0 border-t border-border/60 bg-background px-3.5 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
+            div { class: "flex items-center gap-4",
                 span { class: "font-medium text-foreground/80", "Orynthia · {page_label}" }
                 if let Some(msg) = (state.status_message)() {
                     span { class: "text-primary", "{msg}" }
                 }
             }
-            div { class: "flex items-center gap-3",
+            div { class: "flex items-center gap-4",
                 if (state.active_note_path)().is_some() {
                     span { class: if dirty { "text-warning" } else { "text-muted-foreground" },
                         if dirty { "Unsaved" } else { "Saved" }

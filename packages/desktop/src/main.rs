@@ -69,6 +69,13 @@ fn main() {
 #[component]
 fn App() -> Element {
     let mut state = WorkspaceState::new();
+    // `WorkspaceState::new` re-runs on every render (it builds this component's
+    // hooks), so its one-shot work is guarded here rather than inside it.
+    let restored = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !restored.get() {
+        restored.set(true);
+        state.restore_session();
+    }
     let tx = use_hook(|| {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<SettingsEvent>();
         let mut listener_state = state;

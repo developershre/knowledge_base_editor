@@ -41,11 +41,11 @@ pub fn GraphView() -> Element {
                         r#type: "button",
                         class: "h-7 px-2 rounded-md inline-flex items-center gap-1 hover:bg-accent text-muted-foreground hover:text-foreground",
                         onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        ArrowLeftIcon { size: 13 }
+                        ArrowLeftIcon { size: 14 }
                         "Workspace"
                     }
                     span { class: "font-medium text-foreground flex items-center gap-1.5",
-                        NetworkIcon { size: 14, class: "text-primary" }
+                        NetworkIcon { size: 16, class: "text-primary" }
                         "Knowledge Graph"
                     }
                 }

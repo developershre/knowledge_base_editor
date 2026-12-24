@@ -1,8 +1,11 @@
 use dioxus::prelude::*;
-use mindvault_core::{parse_document_blocks, BlockKind, DocumentBlock, DocumentKind, InlineSpan, YamlEntry};
+use mindvault_core::{
+    parse_document_blocks, BlockKind, DocumentBlock, DocumentKind, InlineSpan, YamlEntry,
+};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
+use ui::icons::{SquareCheckIcon, SquareIcon};
 
 use crate::components::PdfViewer;
 use crate::state::{EditorMode, WorkspaceState};
@@ -188,8 +191,8 @@ fn render_block_preview(kind: &BlockKind) -> Element {
                         for item in items {
                             li { class: "flex items-start gap-2",
                                 match item.checked {
-                                    Some(true) => rsx! { span { class: "text-primary font-mono text-xs mt-0.5", "☑" } },
-                                    Some(false) => rsx! { span { class: "text-muted-foreground font-mono text-xs mt-0.5", "☐" } },
+                                    Some(true) => rsx! { span { class: "text-primary mt-0.5", SquareCheckIcon { size: 14 } } },
+                                    Some(false) => rsx! { span { class: "text-muted-foreground mt-0.5", SquareIcon { size: 14 } } },
                                     None => rsx! { span { class: "text-muted-foreground mt-0.5", "•" } },
                                 }
                                 span { {render_inline_spans(&item.spans)} }
@@ -253,7 +256,7 @@ fn render_inline_spans(spans: &[InlineSpan]) -> Element {
 #[component]
 fn YamlCard(title: String, entries: Vec<YamlEntry>) -> Element {
     rsx! {
-        div { class: "rounded-xl border border-border bg-card/60 p-3 space-y-2",
+        div { class: "rounded-lg border border-border bg-card/60 p-3 space-y-2",
             div { class: "text-[11px] font-medium uppercase tracking-wider text-muted-foreground",
                 "{title}"
             }

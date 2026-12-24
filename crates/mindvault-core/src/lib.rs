@@ -9,8 +9,8 @@ pub use canvas::{
     EdgeStyle, Rect, Vec2, VectorShape, cubic_bezier_edge_path, edge_svg_path,
 };
 pub use document::{
-    BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry,
-    parse_document_blocks, replace_block_raw,
+    BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry, parse_document_blocks,
+    replace_block_raw,
 };
 pub use error::CoreError;
 #[cfg(not(target_arch = "wasm32"))]

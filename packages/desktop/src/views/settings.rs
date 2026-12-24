@@ -227,9 +227,9 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
         div {
             tabindex: 0,
             class: if dark() {
-                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none"
+                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border rounded-lg"
             } else {
-                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none"
+                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border rounded-lg"
             },
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Escape {
@@ -362,7 +362,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 
                                 match section() {
                                     SettingsSection::General => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Orynthia Version 0.1.0" }
@@ -412,7 +412,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::Appearance => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Dark Theme" }
@@ -490,7 +490,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::Interface => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Left Sidebar" }
@@ -525,7 +525,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::Editor => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Default Editing Mode" }
@@ -585,7 +585,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::Performance => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5 min-w-0",
                                                     div { class: "text-sm font-medium", "Hardware Acceleration (GPU)" }
@@ -675,7 +675,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::FilesAndLinks => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Auto-Reopen Last Vault" }
@@ -716,7 +716,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::Hotkeys => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 divide-y divide-border/70 text-xs",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70 text-xs",
                                             HotkeyRow { label: "New Note", keys: "Ctrl + N" }
                                             HotkeyRow { label: "New Folder", keys: "Ctrl + Shift + N" }
                                             HotkeyRow { label: "Save Document", keys: "Ctrl + S" }
@@ -726,9 +726,9 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         }
                                     },
                                     SettingsSection::About => rsx! {
-                                        div { class: "rounded-xl border border-border/80 bg-card/40 p-5 space-y-3",
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 p-5 space-y-3",
                                             div { class: "flex items-center gap-3",
-                                                img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-10 w-10 rounded-xl" }
+                                                img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-10 w-10 rounded-lg" }
                                                 div {
                                                     div { class: "text-sm font-semibold", "Orynthia" }
                                                     div { class: "text-xs text-muted-foreground",
@@ -800,13 +800,13 @@ fn HotkeyRow(label: &'static str, keys: &'static str) -> Element {
 
 fn section_icon(section: SettingsSection) -> Element {
     match section {
-        SettingsSection::General => rsx! { SettingsIcon { size: 14 } },
-        SettingsSection::Appearance => rsx! { SunIcon { size: 14 } },
-        SettingsSection::Interface => rsx! { PanelLeftIcon { size: 14 } },
-        SettingsSection::Editor => rsx! { FilePlusIcon { size: 14 } },
-        SettingsSection::Performance => rsx! { NetworkIcon { size: 14 } },
-        SettingsSection::FilesAndLinks => rsx! { FolderOpenIcon { size: 14 } },
-        SettingsSection::Hotkeys => rsx! { CommandIcon { size: 14 } },
-        SettingsSection::About => rsx! { InfoIcon { size: 14 } },
+        SettingsSection::General => rsx! { SettingsIcon { size: 16 } },
+        SettingsSection::Appearance => rsx! { SunIcon { size: 16 } },
+        SettingsSection::Interface => rsx! { PanelLeftIcon { size: 16 } },
+        SettingsSection::Editor => rsx! { FilePlusIcon { size: 16 } },
+        SettingsSection::Performance => rsx! { NetworkIcon { size: 16 } },
+        SettingsSection::FilesAndLinks => rsx! { FolderOpenIcon { size: 16 } },
+        SettingsSection::Hotkeys => rsx! { CommandIcon { size: 16 } },
+        SettingsSection::About => rsx! { InfoIcon { size: 16 } },
     }
 }

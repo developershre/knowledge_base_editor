@@ -5,7 +5,7 @@ use serde::Serialize;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
-use ui::icons::{FolderOpenIcon, HomeIcon, NetworkIcon};
+use ui::icons::{ArrowRightIcon, FolderOpenIcon, HomeIcon, NetworkIcon};
 
 use crate::state::{ActivePage, WorkspaceState};
 
@@ -101,7 +101,7 @@ pub fn GraphView() -> Element {
         div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-background",
             div { class: "h-9 shrink-0 px-4 border-b border-border/70 flex items-center justify-between text-xs select-none",
                 div { class: "flex items-center gap-2 font-medium text-foreground",
-                    NetworkIcon { size: 15, class: "text-primary" }
+                    NetworkIcon { size: 16, class: "text-primary" }
                     "Knowledge Graph"
                     span { class: "text-muted-foreground font-normal",
                         "· {stats.notes_count} nodes · {edges.len()} edges"
@@ -132,7 +132,7 @@ pub fn GraphView() -> Element {
                         size: ButtonSize::Sm,
                         class: "h-7 gap-1.5 text-xs ml-1",
                         onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        HomeIcon { size: 13 }
+                        HomeIcon { size: 14 }
                         "Workspace"
                     }
                 }
@@ -153,7 +153,7 @@ pub fn GraphView() -> Element {
                             size: ButtonSize::Sm,
                             class: "h-7 text-xs gap-1.5",
                             onclick: move |_| state.open_vault_dialog(),
-                            FolderOpenIcon { size: 13 }
+                            FolderOpenIcon { size: 14 }
                             "Open Vault"
                         }
                     }
@@ -220,7 +220,7 @@ pub fn GraphView() -> Element {
                                                             onclick: move |_| state.open_note(src.clone()),
                                                             "{edge.source_title}"
                                                         }
-                                                        span { class: "text-muted-foreground shrink-0", "→" }
+                                                        span { class: "text-muted-foreground shrink-0", ArrowRightIcon { size: 14 } }
                                                         button {
                                                             r#type: "button",
                                                             class: "font-medium text-primary hover:underline truncate",

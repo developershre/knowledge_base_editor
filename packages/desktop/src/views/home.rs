@@ -63,39 +63,39 @@ pub fn Home() -> Element {
                     ActivePage::Canvas => rsx! { CanvasView {} },
                     ActivePage::Workspace => rsx! {
                         // Obsidian-style slim view header
-                        div { class: "h-9 shrink-0 px-3 flex items-center justify-between text-xs select-none",
+                        div { class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
                             div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
                                 div { class: "flex items-center gap-0.5",
                                     button {
                                         r#type: "button",
                                         disabled: !can_go_prev,
                                         title: "Previous tab",
-                                        class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
+                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
                                         onclick: move |_| {
                                             if active_idx > 0 {
                                                 state.select_tab(active_idx - 1);
                                             }
                                         },
-                                        ArrowLeftIcon { size: 14 }
+                                        ArrowLeftIcon { size: 16 }
                                     }
                                     button {
                                         r#type: "button",
                                         disabled: !can_go_next,
                                         title: "Next tab",
-                                        class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
+                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
                                         onclick: move |_| {
                                             if active_idx + 1 < tabs.len() {
                                                 state.select_tab(active_idx + 1);
                                             }
                                         },
-                                        ArrowRightIcon { size: 14 }
+                                        ArrowRightIcon { size: 16 }
                                     }
                                 }
                                 if active_note.is_some() {
                                     input {
                                         r#type: "text",
                                         title: "Edit title to rename file",
-                                        class: "min-w-28 max-w-64 rounded px-1.5 py-0.5 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground/90 outline-none truncate",
+                                        class: "min-w-28 max-w-64 rounded px-2 py-1 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground/90 outline-none truncate",
                                         value: "{title_draft}",
                                         oninput: move |e| {
                                             let val = e.value();
@@ -133,16 +133,16 @@ pub fn Home() -> Element {
                                         Button {
                                             variant: if dirty { ButtonVariant::Primary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-6 px-2 text-xs gap-1 mr-1",
+                                            class: "h-7 px-2.5 text-xs gap-1.5 mr-1",
                                             onclick: move |_| state.save_active_note(),
-                                            SaveIcon { size: 12 }
+                                            SaveIcon { size: 14 }
                                             "Save"
                                         }
                                     }
                                     Button {
                                         variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                         size: ButtonSize::Sm,
-                                        class: "h-6 px-2 text-xs",
+                                        class: "h-7 px-2.5 text-xs",
                                         onclick: move |_| state.editor_mode.set(EditorMode::Hybrid),
                                         "Preview"
                                     }
@@ -150,7 +150,7 @@ pub fn Home() -> Element {
                                         Button {
                                             variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-6 px-2 text-xs",
+                                            class: "h-7 px-2.5 text-xs",
                                             onclick: move |_| {
                                                 state.commit_block_edit();
                                                 state.editor_mode.set(EditorMode::Split);
@@ -160,7 +160,7 @@ pub fn Home() -> Element {
                                         Button {
                                             variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-6 px-2 text-xs",
+                                            class: "h-7 px-2.5 text-xs",
                                             onclick: move |_| {
                                                 state.commit_block_edit();
                                                 state.editor_mode.set(EditorMode::Source);
@@ -199,55 +199,55 @@ pub fn Home() -> Element {
                                     div { class: "space-y-1",
                                         button {
                                             r#type: "button",
-                                            class: "w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
+                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
                                             onclick: move |_| {
                                                 state.create_untitled_note();
                                             },
                                             span { class: "flex items-center gap-2.5",
-                                                FilePlusIcon { size: 14, class: "text-primary" }
+                                                FilePlusIcon { size: 16, class: "text-primary" }
                                                 "New note"
                                             }
                                             Kbd { class: "text-[10px]", "Ctrl + N" }
                                         }
                                         button {
                                             r#type: "button",
-                                            class: "w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
+                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
                                             onclick: move |_| {
                                                 state.create_untitled_canvas();
                                             },
                                             span { class: "flex items-center gap-2.5",
-                                                NetworkIcon { size: 14, class: "text-primary" }
+                                                NetworkIcon { size: 16, class: "text-primary" }
                                                 "New canvas"
                                             }
                                         }
                                         button {
                                             r#type: "button",
-                                            class: "w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
+                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
                                             onclick: move |_| state.open_vault_dialog(),
                                             span { class: "flex items-center gap-2.5",
-                                                FolderOpenIcon { size: 14, class: "text-muted-foreground" }
+                                                FolderOpenIcon { size: 16, class: "text-muted-foreground" }
                                                 "Open vault"
                                             }
                                         }
                                         button {
                                             r#type: "button",
-                                            class: "w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
+                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
                                             onclick: move |_| {
                                                 state.left_sidebar_open.set(true);
                                                 state.left_panel.set(LeftPanel::Search);
                                             },
                                             span { class: "flex items-center gap-2.5",
-                                                SearchIcon { size: 14, class: "text-muted-foreground" }
+                                                SearchIcon { size: 16, class: "text-muted-foreground" }
                                                 "Search vault"
                                             }
                                             Kbd { class: "text-[10px]", "Ctrl + O" }
                                         }
                                         button {
                                             r#type: "button",
-                                            class: "w-full rounded-lg px-3 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
+                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
                                             onclick: move |_| state.active_page.set(ActivePage::Graph),
                                             span { class: "flex items-center gap-2.5",
-                                                NetworkIcon { size: 14, class: "text-muted-foreground" }
+                                                NetworkIcon { size: 16, class: "text-muted-foreground" }
                                                 "Knowledge graph"
                                             }
                                         }

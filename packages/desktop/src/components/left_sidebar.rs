@@ -9,8 +9,9 @@ use ui::components::ui::context_menu::{
 };
 use ui::components::ui::input::Input;
 use ui::icons::{
-    ChevronsUpDownIcon, FilePlusIcon, FolderOpenIcon, FolderPlusIcon, HelpCircleIcon, NetworkIcon,
-    SearchIcon, SettingsIcon,
+    CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronsUpDownIcon, CloseIcon, FilePlusIcon,
+    FolderOpenIcon, FolderPlusIcon, HelpCircleIcon, NetworkIcon, PencilIcon, PlusIcon, SearchIcon,
+    SettingsIcon, TrashIcon,
 };
 
 use crate::state::{LeftPanel, WorkspaceState};
@@ -46,7 +47,7 @@ pub fn LeftSidebar() -> Element {
                 LeftPanel::Explorer => {
                     rsx! {
                         // Compact explorer action bar
-                        div { class: "h-9 px-2.5 flex items-center justify-between text-xs text-muted-foreground",
+                        div { class: "h-10 px-3 flex items-center justify-between text-sm text-muted-foreground",
                             span { class: "font-medium text-foreground/80 truncate",
                                 if let Some(v) = &vault {
                                     "{v.name}"
@@ -58,32 +59,32 @@ pub fn LeftSidebar() -> Element {
                                 button {
                                     r#type: "button",
                                     title: "New Note (Ctrl+N)",
-                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| {
                                         state.create_untitled_note();
                                     },
-                                    FilePlusIcon { size: 14 }
+                                    FilePlusIcon { size: 16 }
                                 }
                                 button {
                                     r#type: "button",
                                     title: "New Canvas",
-                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| {
                                         state.create_untitled_canvas();
                                     },
-                                    NetworkIcon { size: 14 }
+                                    NetworkIcon { size: 16 }
                                 }
                                 button {
                                     r#type: "button",
                                     title: "New Folder (Ctrl+Shift+N)",
-                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| state.new_folder_dialog_open.set(true),
-                                    FolderPlusIcon { size: 14 }
+                                    FolderPlusIcon { size: 16 }
                                 }
                                 button {
                                     r#type: "button",
                                     title: "Collapse / Expand All Folders",
-                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| {
                                         if (state.collapsed_folders)().is_empty() {
                                             state.collapse_all_folders();
@@ -91,14 +92,14 @@ pub fn LeftSidebar() -> Element {
                                             state.expand_all_folders();
                                         }
                                     },
-                                    ChevronsUpDownIcon { size: 13 }
+                                    ChevronsUpDownIcon { size: 14 }
                                 }
                                 button {
                                     r#type: "button",
                                     title: "Open Vault...",
-                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| state.open_vault_dialog(),
-                                    FolderOpenIcon { size: 14 }
+                                    FolderOpenIcon { size: 16 }
                                 }
                             }
                         }
@@ -106,47 +107,19 @@ pub fn LeftSidebar() -> Element {
                         if vault.is_none() {
                             div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2.5 min-h-0 overflow-hidden",
                                 FolderOpenIcon { size: 20, class: "text-muted-foreground/70" }
-                                p { class: "text-xs text-muted-foreground leading-relaxed max-w-44",
+                                p { class: "text-sm text-muted-foreground leading-relaxed max-w-44",
                                     "Open a local folder to browse Markdown, YAML, TXT, and PDF files."
                                 }
                                 Button {
                                     variant: ButtonVariant::Outline,
                                     size: ButtonSize::Sm,
-                                    class: "h-7 text-xs gap-1.5",
+                                    class: "h-7 text-sm gap-1.5",
                                     onclick: move |_| state.open_vault_dialog(),
                                     "Open Vault"
                                 }
                             }
-                        } else if tree.is_empty() {
-                            div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2.5 min-h-0 overflow-hidden",
-                                p { class: "text-xs text-muted-foreground",
-                                    "No notes or canvases yet."
-                                }
-                                div { class: "flex items-center gap-1.5",
-                                    Button {
-                                        variant: ButtonVariant::Outline,
-                                        size: ButtonSize::Sm,
-                                        class: "h-7 text-xs gap-1.5",
-                                        onclick: move |_| {
-                                            state.create_untitled_note();
-                                        },
-                                        FilePlusIcon { size: 13 }
-                                        "New Note"
-                                    }
-                                    Button {
-                                        variant: ButtonVariant::Outline,
-                                        size: ButtonSize::Sm,
-                                        class: "h-7 text-xs gap-1.5",
-                                        onclick: move |_| {
-                                            state.create_untitled_canvas();
-                                        },
-                                        NetworkIcon { size: 13 }
-                                        "New Canvas"
-                                    }
-                                }
-                            }
                         } else {
-                            div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-1.5 pb-2 space-y-0.5",
+                            div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-1",
                                 for node in tree {
                                     VaultTreeItem { node, depth: 0 }
                                 }
@@ -163,35 +136,35 @@ pub fn LeftSidebar() -> Element {
                                 Input {
                                     value: query.clone(),
                                     placeholder: "Search...",
-                                    class: "h-8 text-xs bg-background rounded-lg pr-7",
+                                    class: "h-8 text-sm bg-background rounded-lg pr-7",
                                     on_value_change: move |val| state.search_query.set(val),
                                 }
                                 if !query.is_empty() {
                                     button {
                                         r#type: "button",
                                         title: "Clear search",
-                                        class: "absolute right-2 h-4 w-4 rounded inline-flex items-center justify-center text-xs text-muted-foreground hover:text-foreground",
+                                        class: "absolute right-2 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                         onclick: move |_| state.search_query.set(String::new()),
-                                        "×"
+                                        CloseIcon { size: 14 }
                                     }
                                 }
                             }
                             if vault.is_none() {
                                 div { class: "flex-1 flex flex-col items-center justify-center text-center p-2 gap-2",
                                     SearchIcon { size: 16, class: "text-muted-foreground" }
-                                    p { class: "text-xs text-muted-foreground",
+                                    p { class: "text-sm text-muted-foreground",
                                         "Open a vault to search documents."
                                     }
                                 }
                             } else if query.trim().is_empty() {
                                 div { class: "pt-4 px-2 text-center",
-                                    p { class: "text-xs text-muted-foreground leading-relaxed",
+                                    p { class: "text-sm text-muted-foreground leading-relaxed",
                                         "Type to search note titles, content, and tags across your vault."
                                     }
                                 }
                             } else if hits.is_empty() {
                                 div { class: "pt-2 px-1",
-                                    p { class: "text-xs text-muted-foreground", "No matches found." }
+                                    p { class: "text-sm text-muted-foreground", "No matches found." }
                                 }
                             } else {
                                 div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1",
@@ -203,19 +176,19 @@ pub fn LeftSidebar() -> Element {
                                                 button {
                                                     r#type: "button",
                                                     class: if is_active {
-                                                        "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left bg-sidebar-accent text-sidebar-accent-foreground"
+                                                        "w-full flex flex-col items-start gap-1 px-2.5 py-2 rounded-md text-left bg-sidebar-accent text-sidebar-accent-foreground"
                                                     } else {
-                                                        "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left text-sidebar-foreground/90 hover:bg-sidebar-accent/60"
+                                                        "w-full flex flex-col items-start gap-1 px-2.5 py-2 rounded-md text-left text-sidebar-foreground/90 hover:bg-sidebar-accent/60"
                                                     },
                                                     onclick: move |_| state.open_note(click_path.clone()),
-                                                    div { class: "w-full flex items-center justify-between gap-2 text-xs font-medium",
+                                                    div { class: "w-full flex items-center justify-between gap-2 text-sm font-medium",
                                                         span { class: "truncate", "{hit.title}" }
-                                                        span { class: "text-[9px] uppercase px-1 rounded bg-muted text-muted-foreground shrink-0",
+                                                        span { class: "text-[10px] uppercase px-1 rounded bg-muted text-muted-foreground shrink-0",
                                                             "{hit.doc_kind}"
                                                         }
                                                     }
                                                     if !hit.snippet.is_empty() {
-                                                        p { class: "text-[11px] text-muted-foreground line-clamp-2",
+                                                        p { class: "text-xs text-muted-foreground line-clamp-2",
                                                             "{hit.snippet}"
                                                         }
                                                     }
@@ -234,12 +207,12 @@ pub fn LeftSidebar() -> Element {
                     let tag_notes = (state.tag_notes)();
 
                     rsx! {
-                        div { class: "h-9 px-3 flex items-center justify-between text-xs font-medium text-foreground/80",
+                        div { class: "h-10 px-3 flex items-center justify-between text-sm font-medium text-foreground/80",
                             span { "Tags" }
                             if selected_tag.is_some() {
                                 button {
                                     r#type: "button",
-                                    class: "text-[11px] text-primary hover:underline",
+                                    class: "text-xs text-primary hover:underline",
                                     onclick: move |_| state.select_tag(None),
                                     "Clear"
                                 }
@@ -247,7 +220,7 @@ pub fn LeftSidebar() -> Element {
                         }
                         if tags.is_empty() {
                             div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-1 min-h-0 overflow-hidden",
-                                p { class: "text-xs text-muted-foreground leading-relaxed",
+                                p { class: "text-sm text-muted-foreground leading-relaxed",
                                     "No tags indexed yet. Add #tags or YAML frontmatter tags to notes."
                                 }
                             }
@@ -262,9 +235,9 @@ pub fn LeftSidebar() -> Element {
                                                     button {
                                                         r#type: "button",
                                                         class: if is_sel {
-                                                            "w-full flex items-center justify-between px-2 py-1 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground"
+                                                            "w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground"
                                                         } else {
-                                                            "w-full flex items-center justify-between px-2 py-1 rounded-md text-xs hover:bg-sidebar-accent/60"
+                                                            "w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm hover:bg-sidebar-accent/60"
                                                         },
                                                         onclick: move |_| {
                                                             if is_sel {
@@ -274,7 +247,7 @@ pub fn LeftSidebar() -> Element {
                                                             }
                                                         },
                                                         span { class: "text-primary font-mono", "#{tag.name}" }
-                                                        Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0",
+                                                        Badge { variant: BadgeVariant::Secondary, class: "text-xs px-1.5 py-0",
                                                             "{tag.count}"
                                                         }
                                                     }
@@ -285,7 +258,7 @@ pub fn LeftSidebar() -> Element {
 
                                     if let Some(sel) = selected_tag {
                                         div { class: "pt-2 border-t border-sidebar-border space-y-1",
-                                            div { class: "px-1 text-[11px] font-medium text-muted-foreground",
+                                            div { class: "px-1 text-xs font-medium text-muted-foreground",
                                                 "Notes with #{sel}"
                                             }
                                             for note in tag_notes {
@@ -294,7 +267,7 @@ pub fn LeftSidebar() -> Element {
                                                     rsx! {
                                                         button {
                                                             r#type: "button",
-                                                            class: "w-full text-left px-2 py-1 rounded-md text-xs text-foreground/90 hover:bg-sidebar-accent/60 truncate",
+                                                            class: "w-full text-left px-2.5 py-1.5 rounded-md text-sm text-foreground/90 hover:bg-sidebar-accent/60 truncate",
                                                             onclick: move |_| state.open_note(path.clone()),
                                                             "{note.title}"
                                                         }
@@ -309,23 +282,23 @@ pub fn LeftSidebar() -> Element {
                     }
                 }
             // Bottom Obsidian-style Added Folders Dropdown Footer
-            div { class: "relative h-9 shrink-0 border-t border-sidebar-border px-2 flex items-center justify-between",
+            div { class: "relative h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between",
                 button {
                     r#type: "button",
                     title: "Manage added folders",
-                    class: "flex items-center gap-1.5 px-1.5 py-1 rounded text-xs font-medium text-foreground/90 hover:bg-sidebar-accent max-w-44",
+                    class: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium text-foreground/90 hover:bg-sidebar-accent max-w-48",
                     onclick: move |_| vault_menu_open.set(!vault_menu_open()),
-                    ChevronsUpDownIcon { size: 13, class: "text-muted-foreground" }
+                    ChevronsUpDownIcon { size: 14, class: "text-muted-foreground" }
                     span { class: "truncate", "{vault_label}" }
                 }
 
                 if vault_menu_open() {
-                    div { class: "absolute bottom-10 left-2 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-2xl z-40 space-y-1 text-xs",
-                        div { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                    div { class: "absolute bottom-10 left-2 w-60 rounded-lg border border-border bg-popover p-1.5 shadow-2xl z-40 space-y-1 text-sm",
+                        div { class: "px-2 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground",
                             "Added Folders"
                         }
                         if known_vaults.is_empty() {
-                            div { class: "px-2 py-1.5 text-[11px] text-muted-foreground",
+                            div { class: "px-2 py-1.5 text-xs text-muted-foreground",
                                 "No folders added yet."
                             }
                         } else {
@@ -340,9 +313,9 @@ pub fn LeftSidebar() -> Element {
                                             div {
                                                 title: "{path_tip}",
                                                 class: if is_cur {
-                                                    "group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 bg-accent text-accent-foreground font-medium"
+                                                    "group flex items-center justify-between gap-1 rounded-md px-2.5 py-2 bg-accent text-accent-foreground font-medium"
                                                 } else {
-                                                    "group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-accent/60 text-foreground/90"
+                                                    "group flex items-center justify-between gap-1 rounded-md px-2.5 py-2 hover:bg-accent/60 text-foreground/90"
                                                 },
                                                 button {
                                                     r#type: "button",
@@ -351,8 +324,8 @@ pub fn LeftSidebar() -> Element {
                                                         vault_menu_open.set(false);
                                                         state.open_vault_path(open_p.clone());
                                                     },
-                                                    span { class: "w-3 text-[11px] text-primary shrink-0",
-                                                        if is_cur { "✓" } else { "" }
+                                                    span { class: "w-4 shrink-0 flex items-center",
+                                                        if is_cur { CheckIcon { size: 14, class: "text-primary" } }
                                                     }
                                                     span { class: "truncate", "{entry.name}" }
                                                 }
@@ -360,9 +333,9 @@ pub fn LeftSidebar() -> Element {
                                                     button {
                                                         r#type: "button",
                                                         title: "Remove from list",
-                                                        class: "opacity-0 group-hover:opacity-100 h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0",
+                                                        class: "opacity-0 group-hover:opacity-100 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0",
                                                         onclick: move |_| state.remove_known_vault(rem_p.clone()),
-                                                        "×"
+                                                        CloseIcon { size: 14 }
                                                     }
                                                 }
                                             }
@@ -374,24 +347,24 @@ pub fn LeftSidebar() -> Element {
                         div { class: "pt-1 border-t border-border/60 space-y-0.5",
                             button {
                                 r#type: "button",
-                                class: "w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60 text-foreground",
+                                class: "w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-accent/60 text-foreground",
                                 onclick: move |_| {
                                     vault_menu_open.set(false);
                                     let dir = WorkspaceState::default_workspace_dir();
                                     let _ = std::fs::create_dir_all(&dir);
                                     state.open_vault_path(dir);
                                 },
-                                FolderOpenIcon { size: 13, class: "text-muted-foreground" }
+                                FolderOpenIcon { size: 14, class: "text-muted-foreground" }
                                 "App Vault (data/vault)"
                             }
                             button {
                                 r#type: "button",
-                                class: "w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60 text-primary font-medium",
+                                class: "w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-accent/60 text-primary font-medium",
                                 onclick: move |_| {
                                     vault_menu_open.set(false);
                                     state.open_vault_dialog();
                                 },
-                                FolderOpenIcon { size: 13 }
+                                FolderOpenIcon { size: 14 }
                                 "Add Folder..."
                             }
                         }
@@ -401,16 +374,16 @@ pub fn LeftSidebar() -> Element {
                     button {
                         r#type: "button",
                         title: "About Orynthia",
-                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
                         onclick: move |_| state.about_open.set(true),
-                        HelpCircleIcon { size: 14 }
+                        HelpCircleIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Settings (Ctrl+,)",
-                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
                         onclick: move |_| open_settings_window(&state, &window),
-                        SettingsIcon { size: 14 }
+                        SettingsIcon { size: 16 }
                     }
                 }
             }
@@ -498,13 +471,13 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                 div {
                     div {
                         style: "padding-left: {indent_px}px;",
-                        class: "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
+                        class: "group w-full flex items-center justify-between gap-1 py-1.5 pr-2 rounded-md text-sm text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
                         button {
                             r#type: "button",
                             class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
                             onclick: move |_| state.toggle_folder_collapsed(toggle_path.clone()),
-                            span { class: "text-[10px] text-muted-foreground w-3 text-center shrink-0",
-                                if expanded { "▾" } else { "▸" }
+                            span { class: "text-muted-foreground w-4 shrink-0 flex items-center",
+                                if expanded { ChevronDownIcon { size: 14 } } else { ChevronRightIcon { size: 14 } }
                             }
                             span { class: "truncate", "{name}" }
                         }
@@ -512,19 +485,19 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             button {
                                 r#type: "button",
                                 title: "New note in folder",
-                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
+                                class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                 onclick: move |_| {
                                     state.collapsed_folders.write().remove(&folder_note);
                                     state.create_untitled_note_in(Some(folder_note.clone()));
                                 },
-                                "+"
+                                PlusIcon { size: 14 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Delete folder",
-                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
+                                class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
                                 onclick: move |_| state.delete_folder(folder_del.clone()),
-                                "×"
+                                TrashIcon { size: 14 }
                             }
                         }
                     }
@@ -561,7 +534,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         input {
                             r#type: "text",
                             autofocus: true,
-                            class: "w-full rounded bg-background px-1.5 py-0.5 text-xs text-foreground ring-1 ring-primary outline-none",
+                            class: "w-full rounded-md bg-background px-2 py-1 text-sm text-foreground ring-1 ring-primary outline-none",
                             value: "{rename_draft}",
                             oninput: move |e| rename_draft.set(e.value()),
                             onkeydown: move |e: KeyboardEvent| {
@@ -582,9 +555,9 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                     div {
                         style: "padding-left: {indent_px + 14}px;",
                         class: if is_active {
-                            "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                            "group w-full flex items-center justify-between gap-1 py-1.5 pr-2 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                         } else {
-                            "group w-full flex items-center justify-between gap-1 py-1 pr-1.5 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                            "group w-full flex items-center justify-between gap-1 py-1.5 pr-2 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
                         },
                         button {
                             r#type: "button",
@@ -592,7 +565,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             onclick: move |_| state.open_note(click_path.clone()),
                             span { class: "truncate", "{name}" }
                             if badge != "MD" {
-                                span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
+                                span { class: "text-[10px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
                                     "{badge}"
                                 }
                             }
@@ -601,19 +574,19 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             button {
                                 r#type: "button",
                                 title: "Rename",
-                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-[10px] text-muted-foreground hover:text-foreground",
+                                class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                 onclick: move |_| {
                                     rename_draft.set(stem_for_rename.clone());
                                     renaming.set(true);
                                 },
-                                "✎"
+                                PencilIcon { size: 14 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Delete file",
-                                class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
+                                class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
                                 onclick: move |_| state.delete_document(del_path.clone()),
-                                "×"
+                                TrashIcon { size: 14 }
                             }
                         }
                     }

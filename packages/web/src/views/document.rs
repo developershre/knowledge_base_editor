@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use mindvault_core::{
-    BlockKind, DocumentBlock, InlineSpan, parse_document_blocks, replace_block_raw,
+    parse_document_blocks, replace_block_raw, BlockKind, DocumentBlock, InlineSpan,
 };
 
 use crate::state::{EditorMode, WebState};
@@ -123,7 +123,9 @@ fn BlockPreview(block: DocumentBlock) -> Element {
             }
         },
         BlockKind::Heading { level, text } => match level {
-            1 => rsx! { h1 { class: "text-2xl font-bold tracking-tight pb-2 border-b border-border", "{text}" } },
+            1 => {
+                rsx! { h1 { class: "text-2xl font-bold tracking-tight pb-2 border-b border-border", "{text}" } }
+            }
             2 => rsx! { h2 { class: "text-xl font-semibold pt-2", "{text}" } },
             3 => rsx! { h3 { class: "text-lg font-semibold pt-1", "{text}" } },
             _ => rsx! { h4 { class: "text-base font-medium", "{text}" } },

@@ -105,6 +105,9 @@ pub struct WorkspaceState {
     pub search_limit: Signal<usize>,
     pub show_inline_hint: Signal<bool>,
     pub auto_reopen_vault: Signal<bool>,
+    /// Vault captured while building the state, consumed once by
+    /// [`Self::restore_session`] on the first render.
+    pub pending_vault_restore: Signal<Option<PathBuf>>,
     pub hardware_acceleration: Signal<bool>,
     pub status_message: Signal<Option<String>>,
     pub about_open: Signal<bool>,
@@ -223,7 +226,20 @@ impl WorkspaceState {
             .unwrap_or(false)
             || has_last_vault;
 
-        let mut state = Self {
+        // Captured here, but only *executed* by `restore_session` on the first
+        // render. `new()` re-runs on every render because it builds this
+        // component's hooks, so it must stay free of side effects — otherwise
+        // re-opening the vault (and clearing `active_note_path`) fires whenever
+        // anything `App` reads changes: theme toggle, dialogs, sidebar resize.
+        let pending_restore = if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
+            Some(vault_path)
+        } else if onboarding_done {
+            Some(Self::default_workspace_dir())
+        } else {
+            None
+        };
+
+        let state = Self {
             dark_mode: use_signal(|| initial_dark),
             left_sidebar_open: use_signal(|| true),
             left_sidebar_width: use_signal(|| initial_left_w),
@@ -240,6 +256,7 @@ impl WorkspaceState {
             search_limit: use_signal(|| initial_search_limit),
             show_inline_hint: use_signal(|| initial_inline_hint),
             auto_reopen_vault: use_signal(|| initial_auto_reopen),
+            pending_vault_restore: use_signal(move || pending_restore),
             hardware_acceleration: use_signal(|| initial_hw_accel),
             status_message: use_signal(|| None),
             about_open: use_signal(|| false),
@@ -275,13 +292,25 @@ impl WorkspaceState {
             editing_block_draft: use_signal(String::new),
         };
 
-        if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
-            state.open_vault_path(vault_path);
-        } else if onboarding_done {
-            state.ensure_workspace();
-        }
-
         state
+    }
+
+    /// Open the vault captured while building the state. Runs exactly once, on
+    /// the first render — see `App` in `main.rs`.
+    ///
+    /// This cannot live in [`Self::new`]: that function re-executes on every
+    /// render because it builds the component's hooks, so leaving it there
+    /// re-opened the vault — resetting `active_note_path`, the tab strip and a
+    /// full SQLite index rebuild — any time `App` re-rendered (theme toggle,
+    /// opening a dialog, dragging a sidebar).
+    pub fn restore_session(&mut self) {
+        let pending: Option<PathBuf> = (*self.pending_vault_restore.peek()).clone();
+        let Some(dir) = pending else {
+            return;
+        };
+        self.pending_vault_restore.set(None);
+        let _ = std::fs::create_dir_all(&dir);
+        self.open_vault_path(dir);
     }
 
     /// Mark first-run onboarding as completed so future launches open directly into the workspace.
@@ -350,6 +379,11 @@ impl WorkspaceState {
                 self.vault.set(Some(info));
                 self.active_note_path.set(None);
                 self.active_note_content.set(String::new());
+                // Tabs belong to the vault they were opened from. Dropping them
+                // here stops the strip from pointing at documents that are no
+                // longer the active file after a vault switch.
+                self.open_tabs.set(vec![TabItem::NewTab]);
+                self.active_tab_index.set(0);
                 self.active_doc_kind.set(DocumentKind::Markdown);
                 self.active_doc_editable.set(true);
                 self.editing_block_id.set(None);
@@ -429,7 +463,12 @@ impl WorkspaceState {
     pub fn collapse_all_folders(&mut self) {
         fn collect_folders(nodes: &[VaultNode], out: &mut HashSet<PathBuf>) {
             for n in nodes {
-                if let VaultNode::Folder { relative_path, children, .. } = n {
+                if let VaultNode::Folder {
+                    relative_path,
+                    children,
+                    ..
+                } = n
+                {
                     out.insert(relative_path.clone());
                     collect_folders(children, out);
                 }
@@ -533,9 +572,77 @@ impl WorkspaceState {
             .unwrap_or_default()
     }
 
+    /// Re-align the tab strip with the document that is actually open.
+    ///
+    /// Enforces the invariants that keep the workspace focused on the current
+    /// file instead of dropping back to the empty "New tab" screen:
+    ///
+    /// 1. there is at most one `TabItem::NewTab`, and only ever as the selected tab;
+    /// 2. `active_tab_index` is always inside the strip;
+    /// 3. the selected tab is the one holding `active_note_path`.
+    fn normalize_tabs(&mut self) {
+        let tabs = (self.open_tabs)();
+        if tabs.is_empty() {
+            self.open_tabs.set(vec![TabItem::NewTab]);
+            self.active_tab_index.set(0);
+            return;
+        }
+
+        let original_len = tabs.len();
+        let old_active = (self.active_tab_index)().min(original_len - 1);
+
+        let mut kept: Vec<TabItem> = Vec::with_capacity(original_len);
+        let mut new_active = 0usize;
+        let mut pruned = false;
+        for (i, tab) in tabs.into_iter().enumerate() {
+            if matches!(tab, TabItem::NewTab) && i != old_active {
+                pruned = true;
+                continue;
+            }
+            if i == old_active {
+                new_active = kept.len();
+            }
+            kept.push(tab);
+        }
+
+        // Pin the selection back onto the file that is really open.
+        if let Some(active_path) = (self.active_note_path)() {
+            let selected_is_active = matches!(
+                kept.get(new_active),
+                Some(TabItem::Document { rel_path, .. }) if *rel_path == active_path
+            );
+            if !selected_is_active {
+                if let Some(idx) = kept.iter().position(
+                    |t| matches!(t, TabItem::Document { rel_path, .. } if *rel_path == active_path),
+                ) {
+                    new_active = idx;
+                }
+            }
+        }
+
+        if pruned {
+            self.open_tabs.set(kept);
+        }
+        if new_active != (self.active_tab_index)() {
+            self.active_tab_index.set(new_active);
+        }
+    }
+
     /// Open a new empty tab.
     pub fn new_tab(&mut self) {
-        let mut tabs = (self.open_tabs)();
+        let tabs = (self.open_tabs)();
+        let active = (self.active_tab_index)().min(tabs.len().saturating_sub(1));
+        // Already sitting on an empty placeholder: don't stack a second one on
+        // top of it (that is what used to leave stranded "New tab" entries in
+        // the strip).
+        if tabs
+            .get(active)
+            .is_some_and(|t| matches!(t, TabItem::NewTab))
+        {
+            return;
+        }
+
+        let mut tabs = tabs;
         tabs.push(TabItem::NewTab);
         let idx = tabs.len() - 1;
         self.open_tabs.set(tabs);
@@ -546,6 +653,7 @@ impl WorkspaceState {
         self.editing_block_id.set(None);
         self.active_page.set(ActivePage::Workspace);
         self.refresh_active_metadata();
+        self.normalize_tabs();
     }
 
     /// Select an existing tab by index.
@@ -568,6 +676,7 @@ impl WorkspaceState {
                 self.open_note_in_current_tab(rel_path);
             }
         }
+        self.normalize_tabs();
     }
 
     /// Close a tab by index (always keeps at least one NewTab).
@@ -580,13 +689,34 @@ impl WorkspaceState {
         if tabs.is_empty() {
             tabs.push(TabItem::NewTab);
         }
-        let next_idx = idx.min(tabs.len() - 1);
+        // Land on the tab that slid into this slot, but never on an empty
+        // placeholder while a document tab is still open.
+        let mut next_idx = idx.min(tabs.len() - 1);
+        if matches!(tabs[next_idx], TabItem::NewTab) {
+            if let Some(doc_idx) = tabs
+                .iter()
+                .position(|t| matches!(t, TabItem::Document { .. }))
+            {
+                next_idx = doc_idx;
+            }
+        }
         self.open_tabs.set(tabs);
         self.select_tab(next_idx);
     }
 
     /// Open any supported document (Markdown, YAML, TXT, PDF) in the active tab or reuse existing tab.
     pub fn open_note(&mut self, rel_path: PathBuf) {
+        // Never point a tab at a file we cannot actually show: otherwise the
+        // strip highlights a document while the workspace falls back to the
+        // empty "New tab" screen.
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        if !info.root_path.join(&rel_path).is_file() {
+            self.notify(format!("File not found: {}", rel_path.display()));
+            return;
+        }
+
         let mut tabs = (self.open_tabs)();
         if let Some(existing_idx) = tabs
             .iter()
@@ -594,6 +724,7 @@ impl WorkspaceState {
         {
             self.active_tab_index.set(existing_idx);
             self.open_note_in_current_tab(rel_path);
+            self.normalize_tabs();
             return;
         }
 
@@ -619,6 +750,7 @@ impl WorkspaceState {
         }
         self.open_tabs.set(tabs);
         self.open_note_in_current_tab(rel_path);
+        self.normalize_tabs();
     }
 
     fn open_note_in_current_tab(&mut self, rel_path: PathBuf) {
@@ -934,9 +1066,11 @@ impl WorkspaceState {
 
                     if let Some(database) = (self.db)() {
                         let _ = database.delete_document(&old_rel);
-                        let kind = DocumentKind::from_path(&new_rel).unwrap_or(DocumentKind::Markdown);
+                        let kind =
+                            DocumentKind::from_path(&new_rel).unwrap_or(DocumentKind::Markdown);
                         if kind != DocumentKind::Pdf {
-                            if let Ok(content) = VaultManager::read_note(&info.root_path, &new_rel) {
+                            if let Ok(content) = VaultManager::read_note(&info.root_path, &new_rel)
+                            {
                                 let _ = database.index_document(&new_rel, kind, &content);
                             }
                         } else {
@@ -969,10 +1103,22 @@ impl WorkspaceState {
         if tabs.is_empty() {
             tabs.push(TabItem::NewTab);
         }
+        let len = tabs.len();
+        let active = (self.active_tab_index)().min(len.saturating_sub(1));
+        let mut next_idx = active;
+        if matches!(tabs.get(next_idx), Some(TabItem::NewTab)) {
+            if let Some(doc_idx) = tabs
+                .iter()
+                .position(|t| matches!(t, TabItem::Document { .. }))
+            {
+                next_idx = doc_idx;
+            }
+        }
         self.open_tabs.set(tabs);
-        let next_idx = (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
         if (self.active_note_path)().as_ref() == Some(&rel_path) {
             self.select_tab(next_idx);
+        } else {
+            self.normalize_tabs();
         }
         if let Some(database) = (self.db)() {
             let _ = database.delete_document(&rel_path);
@@ -998,12 +1144,26 @@ impl WorkspaceState {
         if tabs.is_empty() {
             tabs.push(TabItem::NewTab);
         }
+        let len = tabs.len();
+        let active_idx = (self.active_tab_index)().min(len.saturating_sub(1));
+        let mut next_idx = active_idx;
+        if matches!(tabs.get(next_idx), Some(TabItem::NewTab)) {
+            if let Some(doc_idx) = tabs
+                .iter()
+                .position(|t| matches!(t, TabItem::Document { .. }))
+            {
+                next_idx = doc_idx;
+            }
+        }
         self.open_tabs.set(tabs);
-        let next_idx = (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
         if let Some(active) = (self.active_note_path)() {
             if active.starts_with(&rel_path) {
                 self.select_tab(next_idx);
+            } else {
+                self.normalize_tabs();
             }
+        } else {
+            self.normalize_tabs();
         }
         if let Some(database) = (self.db)() {
             let _ = database.delete_folder_prefix(&rel_path);

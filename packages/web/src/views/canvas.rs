@@ -1,10 +1,13 @@
 use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
 use mindvault_core::{
-    ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind, EdgeStyle,
-    Rect, Vec2, VectorShape, edge_svg_path,
+    edge_svg_path, ArrowKind, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, DocumentKind,
+    EdgeStyle, Rect, Vec2, VectorShape,
 };
-use ui::icons::{ArrowLeftIcon, PlusIcon};
+use ui::icons::{
+    ArrowDiagonalIcon, ArrowLeftIcon, ChevronDownIcon, CloseIcon, CursorIcon, DiamondIcon,
+    FrameIcon, HandIcon, OvalIcon, PlusIcon, RectangleIcon, SlashIcon, TypeIcon,
+};
 
 use crate::state::{ActivePage, WebState};
 
@@ -36,11 +39,31 @@ enum ResizeHandle {
 #[derive(Debug, Clone, PartialEq)]
 enum DragAction {
     None,
-    Panning { last_client: Vec2 },
-    MovingNode { node_id: String, last_client: Vec2 },
-    ResizingNode { node_id: String, handle: ResizeHandle, last_client: Vec2 },
-    CreatingShape { tool: CanvasTool, start_world: Vec2, curr_world: Vec2, start_client: Vec2 },
-    DrawingConnector { arrow_kind: ArrowKind, from_node: Option<String>, start_world: Vec2, curr_world: Vec2, start_client: Vec2 },
+    Panning {
+        last_client: Vec2,
+    },
+    MovingNode {
+        node_id: String,
+        last_client: Vec2,
+    },
+    ResizingNode {
+        node_id: String,
+        handle: ResizeHandle,
+        last_client: Vec2,
+    },
+    CreatingShape {
+        tool: CanvasTool,
+        start_world: Vec2,
+        curr_world: Vec2,
+        start_client: Vec2,
+    },
+    DrawingConnector {
+        arrow_kind: ArrowKind,
+        from_node: Option<String>,
+        start_world: Vec2,
+        curr_world: Vec2,
+        start_client: Vec2,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,11 +85,45 @@ fn next_id(prefix: &str) -> String {
 
 fn shape_from_tool(tool: CanvasTool) -> Option<(CanvasNodeKind, f64, f64)> {
     match tool {
-        CanvasTool::Rect => Some((CanvasNodeKind::Shape { shape: VectorShape::Rectangle, label: String::new() }, 180.0, 110.0)),
-        CanvasTool::RoundedRect => Some((CanvasNodeKind::Shape { shape: VectorShape::RoundedRect, label: String::new() }, 200.0, 120.0)),
-        CanvasTool::Ellipse => Some((CanvasNodeKind::Shape { shape: VectorShape::Ellipse, label: String::new() }, 140.0, 140.0)),
-        CanvasTool::Diamond => Some((CanvasNodeKind::Shape { shape: VectorShape::Diamond, label: String::new() }, 160.0, 120.0)),
-        CanvasTool::Text => Some((CanvasNodeKind::Text { text: "Text".to_string() }, 160.0, 40.0)),
+        CanvasTool::Rect => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Rectangle,
+                label: String::new(),
+            },
+            180.0,
+            110.0,
+        )),
+        CanvasTool::RoundedRect => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::RoundedRect,
+                label: String::new(),
+            },
+            200.0,
+            120.0,
+        )),
+        CanvasTool::Ellipse => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Ellipse,
+                label: String::new(),
+            },
+            140.0,
+            140.0,
+        )),
+        CanvasTool::Diamond => Some((
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Diamond,
+                label: String::new(),
+            },
+            160.0,
+            120.0,
+        )),
+        CanvasTool::Text => Some((
+            CanvasNodeKind::Text {
+                text: "Text".to_string(),
+            },
+            160.0,
+            40.0,
+        )),
         _ => None,
     }
 }
@@ -74,52 +131,15 @@ fn shape_from_tool(tool: CanvasTool) -> Option<(CanvasNodeKind, f64, f64)> {
 #[component]
 fn ToolIcon(tool: CanvasTool) -> Element {
     match tool {
-        CanvasTool::Select => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                path { d: "M4 4l7 17 2.5-6.5L20 12 4 4z" }
-            }
-        },
-        CanvasTool::Pan => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                path { d: "M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.5a2 2 0 0 1 2.8-2.8L8 15" }
-            }
-        },
-        CanvasTool::Rect => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                rect { x: "4", y: "5", width: "16", height: "14", rx: "1.5" }
-            }
-        },
-        CanvasTool::RoundedRect => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                rect { x: "3", y: "6", width: "18", height: "12", rx: "6" }
-            }
-        },
-        CanvasTool::Ellipse => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                circle { cx: "12", cy: "12", r: "8" }
-            }
-        },
-        CanvasTool::Diamond => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                polygon { points: "12,3 21,12 12,21 3,12" }
-            }
-        },
-        CanvasTool::Text => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                path { d: "M4 6h16M12 6v13M9 19h6" }
-            }
-        },
-        CanvasTool::Line => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                line { x1: "5", y1: "19", x2: "19", y2: "5" }
-            }
-        },
-        CanvasTool::Arrow => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                line { x1: "5", y1: "19", x2: "19", y2: "5" }
-                polyline { points: "9 5 19 5 19 15" }
-            }
-        },
+        CanvasTool::Select => rsx! { CursorIcon {} },
+        CanvasTool::Pan => rsx! { HandIcon {} },
+        CanvasTool::Rect => rsx! { RectangleIcon {} },
+        CanvasTool::RoundedRect => rsx! { FrameIcon {} },
+        CanvasTool::Ellipse => rsx! { OvalIcon {} },
+        CanvasTool::Diamond => rsx! { DiamondIcon {} },
+        CanvasTool::Text => rsx! { TypeIcon {} },
+        CanvasTool::Line => rsx! { SlashIcon {} },
+        CanvasTool::Arrow => rsx! { ArrowDiagonalIcon {} },
     }
 }
 
@@ -128,9 +148,14 @@ fn ToolIcon(tool: CanvasTool) -> Element {
 pub fn CanvasView() -> Element {
     let mut state = use_context::<WebState>();
     let active_note = state.active_note();
-    let is_canvas = active_note.as_ref().is_some_and(|n| n.kind == DocumentKind::Canvas);
+    let is_canvas = active_note
+        .as_ref()
+        .is_some_and(|n| n.kind == DocumentKind::Canvas);
     let active_path = active_note.as_ref().map(|n| n.path.clone());
-    let source_text = active_note.as_ref().map(|n| n.content.clone()).unwrap_or_default();
+    let source_text = active_note
+        .as_ref()
+        .map(|n| n.content.clone())
+        .unwrap_or_default();
     let dark = (state.dark_mode)();
 
     let mut loaded_path = use_signal(|| Option::<String>::None);
@@ -151,7 +176,12 @@ pub fn CanvasView() -> Element {
 
     if is_canvas && loaded_path() != active_path {
         loaded_path.set(active_path.clone());
-        title_draft.set(active_note.as_ref().map(|n| n.title.clone()).unwrap_or_default());
+        title_draft.set(
+            active_note
+                .as_ref()
+                .map(|n| n.title.clone())
+                .unwrap_or_default(),
+        );
         doc.set(CanvasDocument::from_json(&source_text));
         selected_node.set(None);
         selected_edge.set(None);
@@ -182,23 +212,36 @@ pub fn CanvasView() -> Element {
     );
 
     let doc_read = doc.read();
-    let visible_nodes: Vec<CanvasNode> = doc_read.visible_nodes(viewport_rect).into_iter().cloned().collect();
+    let visible_nodes: Vec<CanvasNode> = doc_read
+        .visible_nodes(viewport_rect)
+        .into_iter()
+        .cloned()
+        .collect();
     let rendered_edges: Vec<(CanvasEdge, String, Vec2)> = doc_read
         .edges
         .iter()
         .filter_map(|e| edge_svg_path(&doc_read, e).map(|(p, m)| (e.clone(), p, m)))
         .collect();
-    let editing_node_data = current_editing.as_deref().and_then(|id| doc_read.node_by_id(id)).cloned();
+    let editing_node_data = current_editing
+        .as_deref()
+        .and_then(|id| doc_read.node_by_id(id))
+        .cloned();
     let sheet_node_data = match &current_sheet {
         Some(RightClickSheet::Node { id, .. }) => doc_read.node_by_id(id).cloned(),
         _ => None,
     };
     let sheet_edge_data = match &current_sheet {
-        Some(RightClickSheet::Edge { id, .. }) => doc_read.edges.iter().find(|e| e.id == *id).cloned(),
+        Some(RightClickSheet::Edge { id, .. }) => {
+            doc_read.edges.iter().find(|e| e.id == *id).cloned()
+        }
         _ => None,
     };
     let canvas_bg = doc_read.background_color.clone().unwrap_or_else(|| {
-        if dark { "#111318".to_string() } else { "#f1f5f9".to_string() }
+        if dark {
+            "#111318".to_string()
+        } else {
+            "#f1f5f9".to_string()
+        }
     });
     let show_grid = doc_read.show_grid;
     let total_nodes = doc_read.nodes.len();
@@ -264,7 +307,7 @@ pub fn CanvasView() -> Element {
                         r#type: "button",
                         class: "h-7 px-2 rounded-md inline-flex items-center gap-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        ArrowLeftIcon { size: 13 }
+                        ArrowLeftIcon { size: 14 }
                         "Notes"
                     }
                     div { class: "h-4 w-px bg-border" }
@@ -285,7 +328,7 @@ pub fn CanvasView() -> Element {
                         r#type: "button",
                         class: "h-7 px-2 rounded-md inline-flex items-center gap-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.create_untitled_canvas(),
-                        PlusIcon { size: 12 }
+                        PlusIcon { size: 14 }
                         "New"
                     }
                 }
@@ -650,7 +693,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-56 rounded-xl border border-border bg-popover/95 p-3 shadow-2xl space-y-2.5 text-xs",
+                                        class: "z-50 w-56 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl space-y-2.5 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                         div { class: "flex items-center justify-between pb-1 border-b border-border/60",
                                             span { class: "font-semibold", "Edit Shape" }
@@ -662,7 +705,7 @@ pub fn CanvasView() -> Element {
                                                 selected_node.set(None);
                                                 right_sheet.set(None);
                                                 sync_to_state();
-                                            }, "×" }
+                                            }, CloseIcon { size: 16 } }
                                         }
                                         div { class: "flex items-center gap-2",
                                             span { class: "text-[11px] text-muted-foreground w-12", "Fill" }
@@ -691,7 +734,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-44 rounded-xl border border-border bg-popover/95 p-2.5 shadow-2xl space-y-2 text-xs",
+                                        class: "z-50 w-44 rounded-lg border border-border bg-popover/95 p-2.5 shadow-2xl space-y-2 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                         button { r#type: "button", class: "w-full rounded bg-destructive/15 text-destructive py-1 text-xs", onclick: move |_| {
                                             doc.write().edges.retain(|ed| ed.id != eid_del);
@@ -706,7 +749,7 @@ pub fn CanvasView() -> Element {
                         RightClickSheet::Canvas { x: sx, y: sy } => rsx! {
                             div {
                                 style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                class: "z-50 w-48 rounded-xl border border-border bg-popover/95 p-3 shadow-2xl space-y-2 text-xs",
+                                class: "z-50 w-48 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl space-y-2 text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
                                 div { class: "flex items-center gap-1.5 flex-wrap",
                                     for sw in SWATCH_COLORS {
@@ -728,15 +771,15 @@ pub fn CanvasView() -> Element {
                     let open_menu = dock_menu();
 
                     rsx! {
-                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-2xl border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
-                            button { r#type: "button", title: "Move (V)", class: if current_tool == CanvasTool::Select { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Select); }, ToolIcon { tool: CanvasTool::Select } }
-                            button { r#type: "button", title: "Hand (H)", class: if current_tool == CanvasTool::Pan { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Pan); }, ToolIcon { tool: CanvasTool::Pan } }
-                            button { r#type: "button", title: "Frame", class: if current_tool == CanvasTool::RoundedRect { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::RoundedRect); }, ToolIcon { tool: CanvasTool::RoundedRect } }
+                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-lg border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
+                            button { r#type: "button", title: "Move (V)", class: if current_tool == CanvasTool::Select { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Select); }, ToolIcon { tool: CanvasTool::Select } }
+                            button { r#type: "button", title: "Hand (H)", class: if current_tool == CanvasTool::Pan { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Pan); }, ToolIcon { tool: CanvasTool::Pan } }
+                            button { r#type: "button", title: "Frame", class: if current_tool == CanvasTool::RoundedRect { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::RoundedRect); }, ToolIcon { tool: CanvasTool::RoundedRect } }
                             div { class: "relative flex items-center",
-                                button { r#type: "button", title: "Shapes", class: if matches!(current_tool, CanvasTool::Rect | CanvasTool::Ellipse | CanvasTool::Diamond) { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(shape_icon_tool); }, ToolIcon { tool: shape_icon_tool } }
-                                button { r#type: "button", class: "h-8 w-4 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("shape") { None } else { Some("shape") }), "⌄" }
+                                button { r#type: "button", title: "Shapes", class: if matches!(current_tool, CanvasTool::Rect | CanvasTool::Ellipse | CanvasTool::Diamond) { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(shape_icon_tool); }, ToolIcon { tool: shape_icon_tool } }
+                                button { r#type: "button", class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("shape") { None } else { Some("shape") }), ChevronDownIcon { size: 16 } }
                                 if open_menu == Some("shape") {
-                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-xl border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Rect); tool.set(CanvasTool::Rect); dock_menu.set(None); }, "Rectangle (R)" }
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Ellipse); tool.set(CanvasTool::Ellipse); dock_menu.set(None); }, "Ellipse (O)" }
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_shape_tool.set(CanvasTool::Diamond); tool.set(CanvasTool::Diamond); dock_menu.set(None); }, "Diamond" }
@@ -744,18 +787,18 @@ pub fn CanvasView() -> Element {
                                 }
                             }
                             div { class: "relative flex items-center",
-                                button { r#type: "button", title: "Connectors", class: if matches!(current_tool, CanvasTool::Line | CanvasTool::Arrow) { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(conn_icon_tool); }, ToolIcon { tool: conn_icon_tool } }
-                                button { r#type: "button", class: "h-8 w-4 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("conn") { None } else { Some("conn") }), "⌄" }
+                                button { r#type: "button", title: "Connectors", class: if matches!(current_tool, CanvasTool::Line | CanvasTool::Arrow) { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(conn_icon_tool); }, ToolIcon { tool: conn_icon_tool } }
+                                button { r#type: "button", class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white", onclick: move |_| dock_menu.set(if open_menu == Some("conn") { None } else { Some("conn") }), ChevronDownIcon { size: 16 } }
                                 if open_menu == Some("conn") {
-                                    div { class: "absolute bottom-11 left-0 min-w-32 rounded-xl border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                    div { class: "absolute bottom-11 left-0 min-w-32 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Line); tool.set(CanvasTool::Line); dock_menu.set(None); }, "Line (L)" }
                                         button { r#type: "button", class: "w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff]", onclick: move |_| { last_conn_tool.set(CanvasTool::Arrow); tool.set(CanvasTool::Arrow); dock_menu.set(None); }, "Arrow (A)" }
                                     }
                                 }
                             }
-                            button { r#type: "button", title: "Text (T)", class: if current_tool == CanvasTool::Text { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Text); }, ToolIcon { tool: CanvasTool::Text } }
+                            button { r#type: "button", title: "Text (T)", class: if current_tool == CanvasTool::Text { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center hover:bg-white/10" }, onclick: move |_| { dock_menu.set(None); tool.set(CanvasTool::Text); }, ToolIcon { tool: CanvasTool::Text } }
                             div { class: "h-6 w-px bg-white/15 mx-1" }
-                            button { r#type: "button", title: "Toggle Dot Grid", class: if show_grid { "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#3b3b3b] text-white" } else { "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-400 hover:text-white" }, onclick: move |_| { let c = doc.read().show_grid; doc.write().show_grid = !c; sync_to_state(); }, "#" }
+                            button { r#type: "button", title: "Toggle Dot Grid", class: if show_grid { "h-8 w-8 rounded inline-flex items-center justify-center bg-[#3b3b3b] text-white" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white" }, onclick: move |_| { let c = doc.read().show_grid; doc.write().show_grid = !c; sync_to_state(); }, "#" }
                         }
                     }
                 }

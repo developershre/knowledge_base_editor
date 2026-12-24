@@ -275,9 +275,8 @@ impl VaultDatabase {
     /// List all known vaults ordered by most recently opened.
     pub fn list_vaults(&self) -> Result<Vec<VaultEntry>, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, root_path FROM vaults ORDER BY last_opened_at DESC",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id, name, root_path FROM vaults ORDER BY last_opened_at DESC")?;
         let rows = stmt.query_map([], |row| {
             let path_str: String = row.get(2)?;
             Ok(VaultEntry {

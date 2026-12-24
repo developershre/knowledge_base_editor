@@ -124,6 +124,133 @@ pub fn replace_block_raw(content: &str, raw_start: usize, raw_end: usize, new_ra
     out
 }
 
+/// Name shown for a document in the UI.
+///
+/// Markdown notes keep their folder path but drop the `.md` suffix: the
+/// extension is a storage detail the user never needs to see. Other document
+/// types keep their extension so a PDF or YAML file stays recognisable.
+///
+/// ```
+/// use std::path::Path;
+/// use mindvault_core::display_rel_path;
+/// assert_eq!(display_rel_path(Path::new("Notes/Rust.md")), "Notes/Rust");
+/// assert_eq!(display_rel_path(Path::new("Notes/spec.yaml")), "Notes/spec.yaml");
+/// ```
+pub fn display_rel_path(path: &std::path::Path) -> String {
+    let is_markdown = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+
+    let shown = if is_markdown {
+        path.file_stem()
+            .map(std::path::PathBuf::from)
+            .map(|stem| {
+                path.parent()
+                    .map(|p| p.join(&stem))
+                    .unwrap_or(stem)
+            })
+            .unwrap_or_else(|| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+
+    shown.to_string_lossy().replace('\\', "/")
+}
+
+/// Parse one Markdown line into inline spans, for live-preview rendering of
+/// the lines around the caret.
+///
+/// Returns `None` when the line is not plain paragraph text (a list marker,
+/// heading, quote, fence, …) so callers fall back to showing its raw source —
+/// those constructs belong to block-level editing, not inline rendering.
+pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
+    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut spans = Vec::new();
+    let mut plain = String::new();
+    let mut bold = false;
+    let mut italic = false;
+    let mut link_url: Option<String> = None;
+    let mut link_label = String::new();
+
+    for event in Parser::new_ext(line, options) {
+        match event {
+            Event::Start(tag) => match tag {
+                Tag::Paragraph => {}
+                Tag::Strong => bold = true,
+                Tag::Emphasis => italic = true,
+                Tag::Link { dest_url, .. } => {
+                    link_url = Some(dest_url.to_string());
+                    link_label.clear();
+                }
+                // Inline tags we render without special styling of their own.
+                Tag::Strikethrough | Tag::Superscript | Tag::Subscript => {}
+                // Everything else (heading, list, quote, fence, table, html)
+                // only makes sense as a block: let the caller show raw source.
+                _ => return None,
+            },
+            Event::End(TagEnd::Strong) => bold = false,
+            Event::End(TagEnd::Emphasis) => italic = false,
+            Event::End(TagEnd::Link) => {
+                if let Some(url) = link_url.take() {
+                    spans.push(InlineSpan::Link {
+                        label: std::mem::take(&mut link_label),
+                        url,
+                    });
+                }
+            }
+            Event::End(_) => {}
+            Event::Text(t) => {
+                if link_url.is_some() {
+                    link_label.push_str(&t);
+                } else if bold {
+                    spans.push(InlineSpan::Bold(t.to_string()));
+                } else if italic {
+                    spans.push(InlineSpan::Italic(t.to_string()));
+                } else {
+                    plain.push_str(&t);
+                }
+            }
+            Event::Code(c) => {
+                flush_plain(&mut plain, &mut spans);
+                spans.push(InlineSpan::Code(c.to_string()));
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                flush_plain(&mut plain, &mut spans);
+                plain.push('\n');
+            }
+            Event::Html(_) | Event::InlineHtml(_) => return None,
+            _ => {}
+        }
+    }
+    flush_plain(&mut plain, &mut spans);
+    Some(spans)
+}
+
+fn flush_plain(plain: &mut String, spans: &mut Vec<InlineSpan>) {
+    if plain.is_empty() {
+        return;
+    }
+    let text = std::mem::take(plain);
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find("[[") {
+        if start > 0 {
+            spans.push(InlineSpan::Text(rest[..start].to_string()));
+        }
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("]]") {
+            spans.push(InlineSpan::WikiLink(after[..end].trim().to_string()));
+            rest = &after[end + 2..];
+        } else {
+            spans.push(InlineSpan::Text(rest[start..].to_string()));
+            return;
+        }
+    }
+    if !rest.is_empty() {
+        spans.push(InlineSpan::Text(rest.to_string()));
+    }
+}
+
 /// Parse any supported document into previewable, individually editable blocks.
 pub fn parse_document_blocks(kind: DocumentKind, content: &str) -> Vec<DocumentBlock> {
     match kind {

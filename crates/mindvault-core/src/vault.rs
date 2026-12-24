@@ -378,11 +378,7 @@ fn scan_dir_recursive(root: &Path, current: &Path) -> Result<Vec<VaultNode>, Cor
         {
             continue;
         }
-        if entry
-            .file_type()
-            .map(|ft| ft.is_symlink())
-            .unwrap_or(false)
-        {
+        if entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(false) {
             continue;
         }
 

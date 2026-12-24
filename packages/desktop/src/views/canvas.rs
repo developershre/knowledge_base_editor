@@ -7,7 +7,11 @@ use mindvault_core::{
     EdgeStyle, Rect, Vec2, VectorShape,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
-use ui::icons::{ArrowLeftIcon, PlusIcon, SaveIcon};
+use ui::icons::{
+    ArrowDiagonalIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ChevronDownIcon, CloseIcon,
+    CopyIcon, CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon,
+    PlusIcon, RectangleIcon, SaveIcon, SlashIcon, TypeIcon,
+};
 
 use crate::state::{ActivePage, WorkspaceState};
 
@@ -271,57 +275,15 @@ fn compute_snap_guides(doc: &CanvasDocument, active_id: &str) -> (Option<f64>, O
 #[component]
 fn ToolIcon(tool: CanvasTool) -> Element {
     match tool {
-        CanvasTool::Select => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                path { d: "M4 4l7 17 2.5-6.5L20 12 4 4z" }
-            }
-        },
-        CanvasTool::Pan => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                path { d: "M18 11V6a2 2 0 0 0-4 0v4" }
-                path { d: "M14 10V4a2 2 0 0 0-4 0v6" }
-                path { d: "M10 10.5V6a2 2 0 0 0-4 0v8" }
-                path { d: "M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.5a2 2 0 0 1 2.8-2.8L8 15" }
-            }
-        },
-        CanvasTool::Rect => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                rect { x: "4", y: "5", width: "16", height: "14", rx: "1.5" }
-            }
-        },
-        CanvasTool::RoundedRect => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                rect { x: "3", y: "6", width: "18", height: "12", rx: "6" }
-            }
-        },
-        CanvasTool::Ellipse => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                circle { cx: "12", cy: "12", r: "8" }
-            }
-        },
-        CanvasTool::Diamond => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linejoin: "round",
-                polygon { points: "12,3 21,12 12,21 3,12" }
-            }
-        },
-        CanvasTool::Text => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round",
-                path { d: "M4 6h16" }
-                path { d: "M12 6v13" }
-                path { d: "M9 19h6" }
-            }
-        },
-        CanvasTool::Line => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round",
-                line { x1: "5", y1: "19", x2: "19", y2: "5" }
-            }
-        },
-        CanvasTool::Arrow => rsx! {
-            svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                line { x1: "5", y1: "19", x2: "19", y2: "5" }
-                polyline { points: "9 5 19 5 19 15" }
-            }
-        },
+        CanvasTool::Select => rsx! { CursorIcon {} },
+        CanvasTool::Pan => rsx! { HandIcon {} },
+        CanvasTool::Rect => rsx! { RectangleIcon {} },
+        CanvasTool::RoundedRect => rsx! { FrameIcon {} },
+        CanvasTool::Ellipse => rsx! { OvalIcon {} },
+        CanvasTool::Diamond => rsx! { DiamondIcon {} },
+        CanvasTool::Text => rsx! { TypeIcon {} },
+        CanvasTool::Line => rsx! { SlashIcon {} },
+        CanvasTool::Arrow => rsx! { ArrowDiagonalIcon {} },
     }
 }
 
@@ -583,7 +545,7 @@ pub fn CanvasView() -> Element {
                         size: ButtonSize::Sm,
                         class: "h-7 px-2 text-xs gap-1",
                         onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        ArrowLeftIcon { size: 13 }
+                        ArrowLeftIcon { size: 14 }
                         "Notes"
                     }
                     div { class: "h-4 w-px bg-border" }
@@ -622,7 +584,7 @@ pub fn CanvasView() -> Element {
                         onclick: move |_| {
                             state.create_untitled_canvas();
                         },
-                        PlusIcon { size: 12 }
+                        PlusIcon { size: 14 }
                         "New"
                     }
                 }
@@ -662,7 +624,7 @@ pub fn CanvasView() -> Element {
                             size: ButtonSize::Sm,
                             class: "h-7 px-2.5 text-xs gap-1",
                             onclick: move |_| state.save_active_note(),
-                            SaveIcon { size: 12 }
+                            SaveIcon { size: 14 }
                             "Save"
                         }
                     } else {
@@ -673,7 +635,7 @@ pub fn CanvasView() -> Element {
                             onclick: move |_| {
                                 state.create_untitled_canvas();
                             },
-                            SaveIcon { size: 12 }
+                            SaveIcon { size: 14 }
                             "Create File"
                         }
                     }
@@ -1584,7 +1546,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-64 rounded-xl border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-3 text-xs",
+                                        class: "z-50 w-64 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-3 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -1603,7 +1565,7 @@ pub fn CanvasView() -> Element {
                                                         drop(d);
                                                         sync_to_state();
                                                     },
-                                                    "↑"
+                                                    ArrowUpIcon { size: 16 }
                                                 }
                                                 button {
                                                     r#type: "button",
@@ -1618,7 +1580,7 @@ pub fn CanvasView() -> Element {
                                                         drop(d);
                                                         sync_to_state();
                                                     },
-                                                    "↓"
+                                                    ArrowDownIcon { size: 16 }
                                                 }
                                                 button {
                                                     r#type: "button",
@@ -1637,7 +1599,7 @@ pub fn CanvasView() -> Element {
                                                             sync_to_state();
                                                         }
                                                     },
-                                                    "⧉"
+                                                    CopyIcon { size: 16 }
                                                 }
                                                 button {
                                                     r#type: "button",
@@ -1652,7 +1614,7 @@ pub fn CanvasView() -> Element {
                                                         right_sheet.set(None);
                                                         sync_to_state();
                                                     },
-                                                    "×"
+                                                    CloseIcon { size: 16 }
                                                 }
                                             }
                                         }
@@ -1913,7 +1875,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-60 rounded-xl border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
+                                        class: "z-50 w-60 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -1927,7 +1889,7 @@ pub fn CanvasView() -> Element {
                                                     right_sheet.set(None);
                                                     sync_to_state();
                                                 },
-                                                "×"
+                                                CloseIcon { size: 16 }
                                             }
                                         }
 
@@ -2067,7 +2029,7 @@ pub fn CanvasView() -> Element {
                         RightClickSheet::Canvas { x: sx, y: sy } => rsx! {
                             div {
                                 style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                class: "z-50 w-56 rounded-xl border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
+                                class: "z-50 w-56 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-2.5 text-xs",
                                 onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                 div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -2133,7 +2095,7 @@ pub fn CanvasView() -> Element {
                     let open_menu = dock_menu();
 
                     rsx! {
-                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-2xl border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
+                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-lg border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
 
                             // Group 1: Move / Hand
                             div { class: "relative flex items-center",
@@ -2141,9 +2103,9 @@ pub fn CanvasView() -> Element {
                                     r#type: "button",
                                     title: "Move (V) / Hand (H)",
                                     class: if move_active {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
                                     } else {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
                                     },
                                     onclick: move |_| {
                                         dock_menu.set(None);
@@ -2154,16 +2116,14 @@ pub fn CanvasView() -> Element {
                                 button {
                                     r#type: "button",
                                     title: "Move & Hand tools",
-                                    class: "h-8 w-4 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
+                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
                                     onclick: move |_| {
                                         dock_menu.set(if open_menu == Some("move") { None } else { Some("move") });
                                     },
-                                    svg { width: "10", height: "10", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.2",
-                                        polyline { points: "6 9 12 15 18 9" }
-                                    }
+                                    ChevronDownIcon { size: 16 }
                                 }
                                 if open_menu == Some("move") {
-                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-xl border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
                                         button {
                                             r#type: "button",
                                             class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
@@ -2195,9 +2155,9 @@ pub fn CanvasView() -> Element {
                                 r#type: "button",
                                 title: "Frame / Rounded Box",
                                 class: if frame_active {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
                                 } else {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
                                 },
                                 onclick: move |_| {
                                     dock_menu.set(None);
@@ -2212,9 +2172,9 @@ pub fn CanvasView() -> Element {
                                     r#type: "button",
                                     title: "Shapes (R / O)",
                                     class: if shape_active {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
                                     } else {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
                                     },
                                     onclick: move |_| {
                                         dock_menu.set(None);
@@ -2225,16 +2185,14 @@ pub fn CanvasView() -> Element {
                                 button {
                                     r#type: "button",
                                     title: "More shapes",
-                                    class: "h-8 w-4 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
+                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
                                     onclick: move |_| {
                                         dock_menu.set(if open_menu == Some("shape") { None } else { Some("shape") });
                                     },
-                                    svg { width: "10", height: "10", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.2",
-                                        polyline { points: "6 9 12 15 18 9" }
-                                    }
+                                    ChevronDownIcon { size: 16 }
                                 }
                                 if open_menu == Some("shape") {
-                                    div { class: "absolute bottom-11 left-0 min-w-40 rounded-xl border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                    div { class: "absolute bottom-11 left-0 min-w-40 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
                                         button {
                                             r#type: "button",
                                             class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
@@ -2277,9 +2235,9 @@ pub fn CanvasView() -> Element {
                                     r#type: "button",
                                     title: "Line (L) / Arrow (A)",
                                     class: if conn_active {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
                                     } else {
-                                        "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
+                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
                                     },
                                     onclick: move |_| {
                                         dock_menu.set(None);
@@ -2290,16 +2248,14 @@ pub fn CanvasView() -> Element {
                                 button {
                                     r#type: "button",
                                     title: "Line & Arrow tools",
-                                    class: "h-8 w-4 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
+                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
                                     onclick: move |_| {
                                         dock_menu.set(if open_menu == Some("conn") { None } else { Some("conn") });
                                     },
-                                    svg { width: "10", height: "10", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.2",
-                                        polyline { points: "6 9 12 15 18 9" }
-                                    }
+                                    ChevronDownIcon { size: 16 }
                                 }
                                 if open_menu == Some("conn") {
-                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-xl border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
                                         button {
                                             r#type: "button",
                                             class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
@@ -2331,9 +2287,9 @@ pub fn CanvasView() -> Element {
                                 r#type: "button",
                                 title: "Text (T)",
                                 class: if text_active {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#0d99ff] text-white"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
                                 } else {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
                                 },
                                 onclick: move |_| {
                                     dock_menu.set(None);
@@ -2346,7 +2302,7 @@ pub fn CanvasView() -> Element {
                             button {
                                 r#type: "button",
                                 title: "Add Image",
-                                class: "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-200 hover:bg-white/10",
+                                class: "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10",
                                 onclick: move |_| {
                                     dock_menu.set(None);
                                     if let Some(src) = pick_image_data_uri() {
@@ -2369,11 +2325,7 @@ pub fn CanvasView() -> Element {
                                         sync_to_state();
                                     }
                                 },
-                                svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
-                                    rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
-                                    circle { cx: "8.5", cy: "8.5", r: "1.5" }
-                                    polyline { points: "21 15 16 10 5 21" }
-                                }
+                                ImageIcon { size: 16 }
                             }
 
                             div { class: "h-6 w-px bg-white/15 mx-1" }
@@ -2383,21 +2335,16 @@ pub fn CanvasView() -> Element {
                                 r#type: "button",
                                 title: "Toggle Dot Grid",
                                 class: if show_grid {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-[#3b3b3b] text-zinc-100 shadow-sm"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#3b3b3b] text-zinc-100 shadow-sm"
                                 } else {
-                                    "h-8 w-8 rounded-lg inline-flex items-center justify-center text-zinc-400 hover:text-white"
+                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white"
                                 },
                                 onclick: move |_| {
                                     let cur = doc.read().show_grid;
                                     doc.write().show_grid = !cur;
                                     sync_to_state();
                                 },
-                                svg { width: "14", height: "14", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2",
-                                    rect { x: "3", y: "3", width: "7", height: "7", rx: "1" }
-                                    rect { x: "14", y: "3", width: "7", height: "7", rx: "1" }
-                                    rect { x: "3", y: "14", width: "7", height: "7", rx: "1" }
-                                    rect { x: "14", y: "14", width: "7", height: "7", rx: "1" }
-                                }
+                                GridIcon { size: 16 }
                             }
                         }
                     }

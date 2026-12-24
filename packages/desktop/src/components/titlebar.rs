@@ -34,7 +34,7 @@ pub fn DesktopTitlebar() -> Element {
 
     rsx! {
         header {
-            class: "h-10 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40",
+            class: "h-11 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40",
 
             // Left sidebar header strip (matches left_sidebar_width when open)
             if left_open {
@@ -42,12 +42,12 @@ pub fn DesktopTitlebar() -> Element {
                     style: "width: {left_width}px;",
                     class: "h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between",
                     div { class: "flex items-center gap-1.5",
-                        Menubar { class: "h-7 border-none bg-transparent p-0 gap-0 shadow-none",
+                        Menubar { class: "h-8 border-none bg-transparent p-0 gap-0 shadow-none",
                             MenubarMenu {
                                 value: "app-menu",
                                 MenubarTrigger {
-                                    class: "h-7 w-7 p-0 rounded-lg inline-flex items-center justify-center hover:bg-sidebar-accent/70",
-                                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
+                                    class: "h-8 w-8 p-0 rounded inline-flex items-center justify-center hover:bg-sidebar-accent/70",
+                                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-5 w-5 rounded-md" }
                                 }
                                 MenubarContent { class: "min-w-52",
                                     MenubarItem {
@@ -109,54 +109,54 @@ pub fn DesktopTitlebar() -> Element {
                             r#type: "button",
                             title: "Files",
                             class: if left_panel == LeftPanel::Explorer {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                             } else {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                             },
                             onclick: move |_| state.left_panel.set(LeftPanel::Explorer),
-                            FolderIcon { size: 15 }
+                            FolderIcon { size: 16 }
                         }
                         button {
                             r#type: "button",
                             title: "Search",
                             class: if left_panel == LeftPanel::Search {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                             } else {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                             },
                             onclick: move |_| state.left_panel.set(LeftPanel::Search),
-                            SearchIcon { size: 15 }
+                            SearchIcon { size: 16 }
                         }
                         button {
                             r#type: "button",
                             title: "Tags",
                             class: if left_panel == LeftPanel::Tags {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
                             } else {
-                                "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                             },
                             onclick: move |_| state.left_panel.set(LeftPanel::Tags),
-                            TagIcon { size: 15 }
+                            TagIcon { size: 16 }
                         }
                     }
 
                     button {
                         r#type: "button",
                         title: "Collapse Left Sidebar",
-                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                         onclick: move |_| state.left_sidebar_open.set(false),
-                        PanelLeftIcon { size: 15 }
+                        PanelLeftIcon { size: 16 }
                     }
                 }
             } else {
                 div { class: "h-full px-2.5 flex items-center gap-1.5",
-                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
+                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-5 w-5 rounded-md" }
                     button {
                         r#type: "button",
                         title: "Expand Left Sidebar",
-                        class: "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.left_sidebar_open.set(true),
-                        PanelLeftIcon { size: 15 }
+                        PanelLeftIcon { size: 16 }
                     }
                 }
             }
@@ -172,21 +172,21 @@ pub fn DesktopTitlebar() -> Element {
                                 div {
                                     key: "{idx}-{label}",
                                     class: if is_active {
-                                        "group h-full min-w-44 max-w-60 shrink-0 px-3 rounded-t-lg bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
+                                        "group h-full min-w-44 max-w-64 shrink-0 px-3.5 rounded-t-md bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
                                     } else {
-                                        "group h-[calc(100%-2px)] min-w-36 max-w-52 shrink-0 px-3 rounded-t-lg hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
+                                        "group h-[calc(100%-2px)] min-w-36 max-w-56 shrink-0 px-3.5 rounded-t-md hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
                                     },
                                     onclick: move |_| state.select_tab(idx),
                                     span { class: "truncate", "{label}" }
                                     button {
                                         r#type: "button",
                                         title: "Close tab",
-                                        class: "h-4 w-4 rounded inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent shrink-0",
+                                        class: "h-5 w-5 rounded inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent shrink-0",
                                         onclick: move |e: MouseEvent| {
                                             e.stop_propagation();
                                             state.close_tab(idx);
                                         },
-                                        CloseIcon { size: 11 }
+                                        CloseIcon { size: 12 }
                                     }
                                 }
                             }
@@ -196,9 +196,9 @@ pub fn DesktopTitlebar() -> Element {
                     button {
                         r#type: "button",
                         title: "New tab",
-                        class: "h-7 w-7 mb-0.5 ml-0.5 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
+                        class: "h-8 w-8 mb-0.5 ml-0.5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
                         onclick: move |_| state.new_tab(),
-                        PlusIcon { size: 14 }
+                        PlusIcon { size: 16 }
                     }
                 }
 
@@ -222,9 +222,9 @@ pub fn DesktopTitlebar() -> Element {
                         r#type: "button",
                         title: "Knowledge Graph",
                         class: if page == ActivePage::Graph {
-                            "h-7 w-7 rounded-md inline-flex items-center justify-center bg-accent text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
                         } else {
-                            "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
                         },
                         onclick: move |_| {
                             if page == ActivePage::Graph {
@@ -233,29 +233,29 @@ pub fn DesktopTitlebar() -> Element {
                                 state.active_page.set(ActivePage::Graph);
                             }
                         },
-                        NetworkIcon { size: 14 }
+                        NetworkIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: if dark { "Switch to Light Theme" } else { "Switch to Dark Theme" },
-                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.set_dark_mode(!dark),
                         if dark {
-                            SunIcon { size: 14 }
+                            SunIcon { size: 16 }
                         } else {
-                            MoonIcon { size: 14 }
+                            MoonIcon { size: 16 }
                         }
                     }
                     button {
                         r#type: "button",
                         title: "Toggle Right Sidebar",
                         class: if right_open {
-                            "h-7 w-7 rounded-md inline-flex items-center justify-center bg-accent text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
                         } else {
-                            "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
                         },
                         onclick: move |_| state.right_sidebar_open.set(!right_open),
-                        PanelRightIcon { size: 15 }
+                        PanelRightIcon { size: 16 }
                     }
                 }
 
@@ -282,37 +282,37 @@ pub fn WindowCaptionControls() -> Element {
                 r#type: "button",
                 title: "Minimize",
                 aria_label: "Minimize",
-                class: "h-full w-11 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors",
+                class: "h-full w-12 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors",
                 onclick: move |_| {
                     win_min.set_minimized(true);
                 },
-                MinimizeIcon { size: 13 }
+                MinimizeIcon { size: 14 }
             }
             button {
                 r#type: "button",
                 title: if is_maximized() { "Restore" } else { "Maximize" },
                 aria_label: if is_maximized() { "Restore" } else { "Maximize" },
-                class: "h-full w-11 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors",
+                class: "h-full w-12 inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors",
                 onclick: move |_| {
                     let next = !win_max.is_maximized();
                     win_max.set_maximized(next);
                     is_maximized.set(next);
                 },
                 if is_maximized() {
-                    RestoreIcon { size: 12 }
+                    RestoreIcon { size: 14 }
                 } else {
-                    MaximizeIcon { size: 12 }
+                    MaximizeIcon { size: 14 }
                 }
             }
             button {
                 r#type: "button",
                 title: "Close",
                 aria_label: "Close",
-                class: "h-full w-11 inline-flex items-center justify-center text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors",
+                class: "h-full w-12 inline-flex items-center justify-center text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors",
                 onclick: move |_| {
                     win_close.close();
                 },
-                CloseIcon { size: 13 }
+                CloseIcon { size: 14 }
             }
         }
     }

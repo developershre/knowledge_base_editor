@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
-use mindvault_core::{BlockKind, parse_document_blocks};
+use mindvault_core::{parse_document_blocks, BlockKind};
 use ui::icons::{
     ArrowLeftIcon, ArrowRightIcon, CloseIcon, FilePlusIcon, FolderIcon, LinkIcon, LinkOutIcon,
     ListTreeIcon, MoonIcon, NetworkIcon, PanelLeftIcon, PanelRightIcon, PlusIcon, SearchIcon,
-    SunIcon, TagIcon,
+    SunIcon, TagIcon, TrashIcon,
 };
 
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WebState};
@@ -31,7 +31,12 @@ pub fn Home() -> Element {
     let cur_path = active_note.as_ref().map(|n| n.path.clone());
     if tracked_path() != cur_path {
         tracked_path.set(cur_path.clone());
-        title_draft.set(active_note.as_ref().map(|n| n.title.clone()).unwrap_or_default());
+        title_draft.set(
+            active_note
+                .as_ref()
+                .map(|n| n.title.clone())
+                .unwrap_or_default(),
+        );
     }
 
     let theme = if dark { "dark " } else { "" };
@@ -53,37 +58,37 @@ pub fn Home() -> Element {
                     div {
                         class: "w-[248px] h-full shrink-0 bg-sidebar border-r border-sidebar-border px-2.5 flex items-center justify-between",
                         div { class: "flex items-center gap-1.5",
-                            div { class: "h-7 w-7 rounded-lg inline-flex items-center justify-center",
+                            div { class: "h-7 w-7 rounded inline-flex items-center justify-center",
                                 img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                             }
                             button {
                                 r#type: "button",
                                 title: "Explorer",
-                                class: if left_panel == LeftPanel::Explorer { "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                class: if left_panel == LeftPanel::Explorer { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Explorer),
-                                FolderIcon { size: 15 }
+                                FolderIcon { size: 16 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Search",
-                                class: if left_panel == LeftPanel::Search { "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                class: if left_panel == LeftPanel::Search { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Search),
-                                SearchIcon { size: 15 }
+                                SearchIcon { size: 16 }
                             }
                             button {
                                 r#type: "button",
                                 title: "Tags",
-                                class: if left_panel == LeftPanel::Tags { "h-7 w-7 rounded-md inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
+                                class: if left_panel == LeftPanel::Tags { "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground" } else { "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground" },
                                 onclick: move |_| state.left_panel.set(LeftPanel::Tags),
-                                TagIcon { size: 15 }
+                                TagIcon { size: 16 }
                             }
                         }
                         button {
                             r#type: "button",
                             title: "Collapse Left Sidebar",
-                            class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                            class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                             onclick: move |_| state.left_sidebar_open.set(false),
-                            PanelLeftIcon { size: 15 }
+                            PanelLeftIcon { size: 16 }
                         }
                     }
                 } else {
@@ -92,9 +97,9 @@ pub fn Home() -> Element {
                         button {
                             r#type: "button",
                             title: "Expand Left Sidebar",
-                            class: "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                            class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                             onclick: move |_| state.left_sidebar_open.set(true),
-                            PanelLeftIcon { size: 15 }
+                            PanelLeftIcon { size: 16 }
                         }
                     }
                 }
@@ -124,7 +129,7 @@ pub fn Home() -> Element {
                                                 e.stop_propagation();
                                                 state.close_tab(idx);
                                             },
-                                            CloseIcon { size: 11 }
+                                            CloseIcon { size: 12 }
                                         }
                                     }
                                 }
@@ -133,9 +138,9 @@ pub fn Home() -> Element {
                         button {
                             r#type: "button",
                             title: "New tab",
-                            class: "h-7 w-7 mb-0.5 ml-0.5 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
+                            class: "h-7 w-7 mb-0.5 ml-0.5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
                             onclick: move |_| state.new_tab(),
-                            PlusIcon { size: 14 }
+                            PlusIcon { size: 16 }
                         }
                     }
                 }
@@ -145,7 +150,7 @@ pub fn Home() -> Element {
                     button {
                         r#type: "button",
                         title: "Knowledge Graph",
-                        class: if page == ActivePage::Graph { "h-7 w-7 rounded-md inline-flex items-center justify-center bg-accent text-foreground" } else { "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground" },
+                        class: if page == ActivePage::Graph { "h-7 w-7 rounded inline-flex items-center justify-center bg-accent text-foreground" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground" },
                         onclick: move |_| {
                             if page == ActivePage::Graph {
                                 state.active_page.set(ActivePage::Workspace);
@@ -153,21 +158,21 @@ pub fn Home() -> Element {
                                 state.active_page.set(ActivePage::Graph);
                             }
                         },
-                        NetworkIcon { size: 14 }
+                        NetworkIcon { size: 16 }
                     }
                     button {
                         r#type: "button",
                         title: "Toggle Theme",
-                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.dark_mode.set(!dark),
-                        if dark { SunIcon { size: 14 } } else { MoonIcon { size: 14 } }
+                        if dark { SunIcon { size: 16 } } else { MoonIcon { size: 16 } }
                     }
                     button {
                         r#type: "button",
                         title: "Toggle Right Panel",
-                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
+                        class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
                         onclick: move |_| state.right_sidebar_open.set(!right_open),
-                        PanelRightIcon { size: 14 }
+                        PanelRightIcon { size: 16 }
                     }
                 }
             }
@@ -178,22 +183,22 @@ pub fn Home() -> Element {
                     aside { class: "w-[248px] shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
                         match left_panel {
                             LeftPanel::Explorer => rsx! {
-                                div { class: "h-9 px-2.5 flex items-center justify-between text-xs text-muted-foreground",
+                                div { class: "h-10 px-3 flex items-center justify-between text-sm text-muted-foreground",
                                     span { class: "font-medium text-foreground/80", "Explorer" }
                                     div { class: "flex items-center gap-0.5",
                                         button {
                                             r#type: "button",
                                             title: "New Note",
-                                            class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                             onclick: move |_| state.create_untitled_note(),
-                                            FilePlusIcon { size: 14 }
+                                            FilePlusIcon { size: 16 }
                                         }
                                         button {
                                             r#type: "button",
                                             title: "New Canvas",
-                                            class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                            class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                             onclick: move |_| state.create_untitled_canvas(),
-                                            NetworkIcon { size: 14 }
+                                            NetworkIcon { size: 16 }
                                         }
                                     }
                                 }
@@ -208,9 +213,9 @@ pub fn Home() -> Element {
                                                 div {
                                                     key: "{note.path}",
                                                     class: if is_sel {
-                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-sm bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                                                     } else {
-                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                                                        "group w-full flex items-center justify-between gap-1 px-2 py-1 rounded-md text-sm text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
                                                     },
                                                     button {
                                                         r#type: "button",
@@ -218,15 +223,15 @@ pub fn Home() -> Element {
                                                         onclick: move |_| state.open_note(open_p.clone()),
                                                         span { class: "truncate", "{note.path}" }
                                                         if badge != "MD" {
-                                                            span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0", "{badge}" }
+                                                            span { class: "text-[10px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0", "{badge}" }
                                                         }
                                                     }
                                                     button {
                                                         r#type: "button",
                                                         title: "Delete file",
-                                                        class: "opacity-0 group-hover:opacity-100 h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
+                                                        class: "opacity-0 group-hover:opacity-100 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive",
                                                         onclick: move |_| state.delete_note(&del_p),
-                                                        "×"
+                                                        TrashIcon { size: 14 }
                                                     }
                                                 }
                                             }
@@ -243,24 +248,24 @@ pub fn Home() -> Element {
                                                 r#type: "text",
                                                 value: "{query}",
                                                 placeholder: "Search...",
-                                                class: "w-full h-8 rounded-lg border border-border bg-background px-2.5 pr-7 text-xs outline-none focus:ring-1 focus:ring-primary",
+                                                class: "w-full h-9 rounded-md border border-border bg-background px-2.5 pr-8 text-sm outline-none focus:ring-1 focus:ring-primary",
                                                 oninput: move |e| state.search_query.set(e.value()),
                                             }
                                             if !query.is_empty() {
                                                 button {
                                                     r#type: "button",
-                                                    class: "absolute right-2 text-xs text-muted-foreground hover:text-foreground",
+                                                    class: "absolute right-2 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                                     onclick: move |_| state.search_query.set(String::new()),
-                                                    "×"
+                                                    CloseIcon { size: 14 }
                                                 }
                                             }
                                         }
                                         if query.trim().is_empty() {
-                                            p { class: "px-1 pt-2 text-xs text-muted-foreground",
+                                            p { class: "px-1 pt-2 text-sm text-muted-foreground",
                                                 "Type to search note titles, content, and tags."
                                             }
                                         } else if hits.is_empty() {
-                                            p { class: "px-1 pt-2 text-xs text-muted-foreground", "No matches found." }
+                                            p { class: "px-1 pt-2 text-sm text-muted-foreground", "No matches found." }
                                         } else {
                                             div { class: "flex-1 min-h-0 overflow-y-auto space-y-1",
                                                 for hit in hits {
@@ -271,9 +276,9 @@ pub fn Home() -> Element {
                                                                 r#type: "button",
                                                                 class: "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-md text-left hover:bg-sidebar-accent/60",
                                                                 onclick: move |_| state.open_note(open_p.clone()),
-                                                                span { class: "text-xs font-medium truncate w-full", "{hit.title}" }
+                                                                span { class: "text-sm font-medium truncate w-full", "{hit.title}" }
                                                                 if !hit.snippet.is_empty() {
-                                                                    span { class: "text-[11px] text-muted-foreground line-clamp-2", "{hit.snippet}" }
+                                                                    span { class: "text-xs text-muted-foreground line-clamp-2", "{hit.snippet}" }
                                                                 }
                                                             }
                                                         }
@@ -288,10 +293,10 @@ pub fn Home() -> Element {
                                 let tags = state.all_tags();
                                 let tag_notes = selected_tag.as_deref().map(|t| state.notes_with_tag(t)).unwrap_or_default();
                                 rsx! {
-                                    div { class: "h-9 px-3 flex items-center justify-between text-xs font-medium text-foreground/80",
+                                    div { class: "h-10 px-3 flex items-center justify-between text-sm font-medium text-foreground/80",
                                         span { "Tags" }
                                         if selected_tag.is_some() {
-                                            button { r#type: "button", class: "text-[11px] text-primary hover:underline", onclick: move |_| state.selected_tag.set(None), "Clear" }
+                                            button { r#type: "button", class: "text-xs text-primary hover:underline", onclick: move |_| state.selected_tag.set(None), "Clear" }
                                         }
                                     }
                                     div { class: "flex-1 min-h-0 overflow-y-auto px-2 pb-2 space-y-2",
@@ -302,22 +307,22 @@ pub fn Home() -> Element {
                                                 rsx! {
                                                     button {
                                                         r#type: "button",
-                                                        class: if is_sel { "w-full flex items-center justify-between px-2 py-1 rounded-md text-xs bg-sidebar-accent" } else { "w-full flex items-center justify-between px-2 py-1 rounded-md text-xs hover:bg-sidebar-accent/60" },
+                                                        class: if is_sel { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm bg-sidebar-accent" } else { "w-full flex items-center justify-between px-2 py-1 rounded-md text-sm hover:bg-sidebar-accent/60" },
                                                         onclick: move |_| state.selected_tag.set(if is_sel { None } else { Some(tname.clone()) }),
                                                         span { class: "text-primary font-mono", "#{tag.name}" }
-                                                        span { class: "text-[10px] text-muted-foreground", "{tag.count}" }
+                                                        span { class: "text-xs text-muted-foreground", "{tag.count}" }
                                                     }
                                                 }
                                             }
                                         }
                                         if let Some(sel) = selected_tag {
                                             div { class: "pt-2 border-t border-sidebar-border space-y-1",
-                                                div { class: "px-1 text-[11px] text-muted-foreground", "Notes with #{sel}" }
+                                                div { class: "px-1 text-xs text-muted-foreground", "Notes with #{sel}" }
                                                 for n in tag_notes {
                                                     {
                                                         let open_p = n.path.clone();
                                                         rsx! {
-                                                            button { r#type: "button", class: "w-full text-left px-2 py-1 rounded text-xs hover:bg-sidebar-accent/60 truncate", onclick: move |_| state.open_note(open_p.clone()), "{n.title}" }
+                                                            button { r#type: "button", class: "w-full text-left px-2 py-1 rounded text-sm hover:bg-sidebar-accent/60 truncate", onclick: move |_| state.open_note(open_p.clone()), "{n.title}" }
                                                         }
                                                     }
                                                 }
@@ -336,11 +341,11 @@ pub fn Home() -> Element {
                         ActivePage::Graph => rsx! { GraphView {} },
                         ActivePage::Canvas => rsx! { CanvasView {} },
                         ActivePage::Workspace => rsx! {
-                            div { class: "h-9 shrink-0 px-3 flex items-center justify-between text-xs",
+                            div { class: "h-10 shrink-0 px-3 flex items-center justify-between text-xs",
                                 div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
                                     div { class: "flex items-center gap-0.5",
-                                        button { r#type: "button", disabled: !can_prev, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_prev { state.select_tab(active_idx - 1); }, ArrowLeftIcon { size: 14 } }
-                                        button { r#type: "button", disabled: !can_next, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_next { state.select_tab(active_idx + 1); }, ArrowRightIcon { size: 14 } }
+                                        button { r#type: "button", disabled: !can_prev, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_prev { state.select_tab(active_idx - 1); }, ArrowLeftIcon { size: 16 } }
+                                        button { r#type: "button", disabled: !can_next, class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35", onclick: move |_| if can_next { state.select_tab(active_idx + 1); }, ArrowRightIcon { size: 16 } }
                                     }
                                     if let Some(note) = &active_note {
                                         {
@@ -389,10 +394,10 @@ pub fn Home() -> Element {
                                             h1 { class: "text-base font-semibold", "Orynthia Web" }
                                         }
                                         div { class: "space-y-1 text-left",
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_note(), FilePlusIcon { size: 14, class: "text-primary" } "New note" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_canvas(), NetworkIcon { size: 14, class: "text-primary" } "New canvas" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| { state.left_sidebar_open.set(true); state.left_panel.set(LeftPanel::Search); }, SearchIcon { size: 14, class: "text-muted-foreground" } "Search vault" }
-                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.active_page.set(ActivePage::Graph), NetworkIcon { size: 14, class: "text-muted-foreground" } "Knowledge graph" }
+                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_note(), FilePlusIcon { size: 16, class: "text-primary" } "New note" }
+                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.create_untitled_canvas(), NetworkIcon { size: 16, class: "text-primary" } "New canvas" }
+                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| { state.left_sidebar_open.set(true); state.left_panel.set(LeftPanel::Search); }, SearchIcon { size: 16, class: "text-muted-foreground" } "Search vault" }
+                                            button { r#type: "button", class: "w-full rounded-lg px-3 py-2 flex items-center gap-2.5 text-xs hover:bg-accent/60", onclick: move |_| state.active_page.set(ActivePage::Graph), NetworkIcon { size: 16, class: "text-muted-foreground" } "Knowledge graph" }
                                         }
                                     }
                                 }
@@ -404,13 +409,13 @@ pub fn Home() -> Element {
                 // Right Metadata Sidebar
                 if right_open {
                     aside { class: "w-[268px] shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
-                        div { class: "h-9 px-2 border-b border-sidebar-border flex items-center gap-1",
-                            button { r#type: "button", title: "Backlinks", class: if right_panel == RightPanel::Backlinks { "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Backlinks), LinkIcon { size: 15 } }
-                            button { r#type: "button", title: "Outgoing links", class: if right_panel == RightPanel::Outgoing { "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outgoing), LinkOutIcon { size: 15 } }
-                            button { r#type: "button", title: "Properties", class: if right_panel == RightPanel::Properties { "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Properties), TagIcon { size: 15 } }
-                            button { r#type: "button", title: "Outline", class: if right_panel == RightPanel::Outline { "h-7 w-7 rounded-lg inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outline), ListTreeIcon { size: 15 } }
+                        div { class: "h-10 px-2.5 border-b border-sidebar-border flex items-center gap-1.5",
+                            button { r#type: "button", title: "Backlinks", class: if right_panel == RightPanel::Backlinks { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Backlinks), LinkIcon { size: 16 } }
+                            button { r#type: "button", title: "Outgoing links", class: if right_panel == RightPanel::Outgoing { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outgoing), LinkOutIcon { size: 16 } }
+                            button { r#type: "button", title: "Properties", class: if right_panel == RightPanel::Properties { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Properties), TagIcon { size: 16 } }
+                            button { r#type: "button", title: "Outline", class: if right_panel == RightPanel::Outline { "h-7 w-7 rounded inline-flex items-center justify-center bg-sidebar-accent" } else { "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60" }, onclick: move |_| state.right_panel.set(RightPanel::Outline), ListTreeIcon { size: 16 } }
                         }
-                        div { class: "flex-1 overflow-y-auto p-2.5 space-y-2 text-xs",
+                        div { class: "flex-1 overflow-y-auto p-2.5 space-y-2 text-sm",
                             match right_panel {
                                 RightPanel::Backlinks => {
                                     let items = cur_path.as_deref().map(|p| state.backlinks_for(p)).unwrap_or_default();
@@ -462,7 +467,7 @@ pub fn Home() -> Element {
                                         } else {
                                             div { class: "flex flex-wrap gap-1 pt-1",
                                                 for t in tags {
-                                                    span { class: "px-2 py-0.5 rounded bg-primary/15 text-primary font-mono text-[11px]", "#{t}" }
+                                                    span { class: "px-2 py-0.5 rounded bg-primary/15 text-primary font-mono text-xs", "#{t}" }
                                                 }
                                             }
                                         }

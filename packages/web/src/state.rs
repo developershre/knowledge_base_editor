@@ -1,7 +1,5 @@
 use dioxus::prelude::*;
-use mindvault_core::{
-    BlockKind, CanvasDocument, DocumentKind, InlineSpan, parse_document_blocks,
-};
+use mindvault_core::{parse_document_blocks, BlockKind, CanvasDocument, DocumentKind, InlineSpan};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,10 +302,73 @@ impl WebState {
         } else {
             ActivePage::Workspace
         });
+        self.normalize_tabs();
+    }
+
+    /// Re-align the tab strip with the document that is actually open.
+    ///
+    /// Keeps the same invariants as the desktop workspace: at most one empty
+    /// placeholder (and only as the selected tab), an in-range active index,
+    /// and a selection that points at `active_note_path`.
+    fn normalize_tabs(&mut self) {
+        let tabs = (self.open_tabs)();
+        if tabs.is_empty() {
+            self.open_tabs.set(vec![TabItem::NewTab]);
+            self.active_tab_index.set(0);
+            return;
+        }
+
+        let original_len = tabs.len();
+        let old_active = (self.active_tab_index)().min(original_len - 1);
+
+        let mut kept: Vec<TabItem> = Vec::with_capacity(original_len);
+        let mut new_active = 0usize;
+        let mut pruned = false;
+        for (i, tab) in tabs.into_iter().enumerate() {
+            if matches!(tab, TabItem::NewTab) && i != old_active {
+                pruned = true;
+                continue;
+            }
+            if i == old_active {
+                new_active = kept.len();
+            }
+            kept.push(tab);
+        }
+
+        if let Some(active_path) = (self.active_note_path)() {
+            let selected_is_active = matches!(
+                kept.get(new_active),
+                Some(TabItem::Document { path, .. }) if *path == active_path
+            );
+            if !selected_is_active {
+                if let Some(idx) = kept.iter().position(
+                    |t| matches!(t, TabItem::Document { path, .. } if *path == active_path),
+                ) {
+                    new_active = idx;
+                }
+            }
+        }
+
+        if pruned {
+            self.open_tabs.set(kept);
+        }
+        if new_active != (self.active_tab_index)() {
+            self.active_tab_index.set(new_active);
+        }
     }
 
     pub fn new_tab(&mut self) {
-        let mut tabs = (self.open_tabs)();
+        let tabs = (self.open_tabs)();
+        let active = (self.active_tab_index)().min(tabs.len().saturating_sub(1));
+        // Already sitting on an empty placeholder: don't stack another one.
+        if tabs
+            .get(active)
+            .is_some_and(|t| matches!(t, TabItem::NewTab))
+        {
+            return;
+        }
+
+        let mut tabs = tabs;
         tabs.push(TabItem::NewTab);
         let idx = tabs.len() - 1;
         self.open_tabs.set(tabs);
@@ -315,6 +376,7 @@ impl WebState {
         self.active_note_path.set(None);
         self.editing_block_id.set(None);
         self.active_page.set(ActivePage::Workspace);
+        self.normalize_tabs();
     }
 
     pub fn select_tab(&mut self, idx: usize) {
@@ -333,6 +395,7 @@ impl WebState {
                 self.open_note(path);
             }
         }
+        self.normalize_tabs();
     }
 
     pub fn close_tab(&mut self, idx: usize) {
@@ -344,7 +407,17 @@ impl WebState {
         if tabs.is_empty() {
             tabs.push(TabItem::NewTab);
         }
-        let next_idx = idx.min(tabs.len() - 1);
+        // Land on the tab that slid into this slot, but never on an empty
+        // placeholder while a document tab is still open.
+        let mut next_idx = idx.min(tabs.len() - 1);
+        if matches!(tabs[next_idx], TabItem::NewTab) {
+            if let Some(doc_idx) = tabs
+                .iter()
+                .position(|t| matches!(t, TabItem::Document { .. }))
+            {
+                next_idx = doc_idx;
+            }
+        }
         self.open_tabs.set(tabs);
         self.select_tab(next_idx);
     }
@@ -471,14 +544,22 @@ impl WebState {
         }
         self.open_tabs.set(tabs);
         if (self.active_note_path)().as_deref() == Some(path) {
-            let next_idx = (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
+            let next_idx =
+                (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
             self.select_tab(next_idx);
         }
         self.persist_to_browser();
     }
 
     pub fn open_wikilink(&mut self, target: &str) {
-        let clean = target.split('|').next().unwrap_or(target).split('#').next().unwrap_or(target).trim();
+        let clean = target
+            .split('|')
+            .next()
+            .unwrap_or(target)
+            .split('#')
+            .next()
+            .unwrap_or(target)
+            .trim();
         if clean.is_empty() {
             return;
         }
@@ -564,8 +645,16 @@ impl WebState {
             }
             let links = self.outgoing_links_for(&note.path);
             let matches_target = links.iter().any(|l| {
-                let clean = l.split('|').next().unwrap_or(l).split('#').next().unwrap_or(l).trim();
-                clean.eq_ignore_ascii_case(&target.title) || clean.eq_ignore_ascii_case(&target.path)
+                let clean = l
+                    .split('|')
+                    .next()
+                    .unwrap_or(l)
+                    .split('#')
+                    .next()
+                    .unwrap_or(l)
+                    .trim();
+                clean.eq_ignore_ascii_case(&target.title)
+                    || clean.eq_ignore_ascii_case(&target.path)
             });
             if matches_target {
                 out.push((note.path, note.title));
@@ -610,7 +699,14 @@ impl WebState {
         let mut edges = Vec::new();
         for note in &all {
             for link in self.outgoing_links_for(&note.path) {
-                let clean = link.split('|').next().unwrap_or(&link).split('#').next().unwrap_or(&link).trim();
+                let clean = link
+                    .split('|')
+                    .next()
+                    .unwrap_or(&link)
+                    .split('#')
+                    .next()
+                    .unwrap_or(&link)
+                    .trim();
                 if let Some(target) = all.iter().find(|n| {
                     n.title.eq_ignore_ascii_case(clean)
                         || n.path.eq_ignore_ascii_case(clean)

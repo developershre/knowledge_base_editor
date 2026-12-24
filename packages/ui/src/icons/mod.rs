@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 /// MindVault geometric logo icon.
 #[component]
-pub fn MindVaultLogo(#[props(default = 18)] size: u32, #[props(default)] class: String) -> Element {
+pub fn MindVaultLogo(#[props(default = 20)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -30,7 +30,7 @@ pub fn MindVaultLogo(#[props(default = 18)] size: u32, #[props(default)] class: 
 
 /// Window minimize icon (horizontal bar).
 #[component]
-pub fn MinimizeIcon(#[props(default = 14)] size: u32, #[props(default)] class: String) -> Element {
+pub fn MinimizeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -50,7 +50,7 @@ pub fn MinimizeIcon(#[props(default = 14)] size: u32, #[props(default)] class: S
 
 /// Window maximize icon (single square).
 #[component]
-pub fn MaximizeIcon(#[props(default = 13)] size: u32, #[props(default)] class: String) -> Element {
+pub fn MaximizeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -70,7 +70,7 @@ pub fn MaximizeIcon(#[props(default = 13)] size: u32, #[props(default)] class: S
 
 /// Window restore icon (overlapping squares).
 #[component]
-pub fn RestoreIcon(#[props(default = 13)] size: u32, #[props(default)] class: String) -> Element {
+pub fn RestoreIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -91,7 +91,7 @@ pub fn RestoreIcon(#[props(default = 13)] size: u32, #[props(default)] class: St
 
 /// Window / dialog close icon (X).
 #[component]
-pub fn CloseIcon(#[props(default = 14)] size: u32, #[props(default)] class: String) -> Element {
+pub fn CloseIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -112,7 +112,7 @@ pub fn CloseIcon(#[props(default = 14)] size: u32, #[props(default)] class: Stri
 
 /// New note / file plus icon.
 #[component]
-pub fn FilePlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn FilePlusIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -136,7 +136,7 @@ pub fn FilePlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: S
 /// New folder icon.
 #[component]
 pub fn FolderPlusIcon(
-    #[props(default = 15)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -161,7 +161,7 @@ pub fn FolderPlusIcon(
 /// Open vault / folder icon.
 #[component]
 pub fn FolderOpenIcon(
-    #[props(default = 15)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -183,7 +183,7 @@ pub fn FolderOpenIcon(
 
 /// Save icon (floppy disk).
 #[component]
-pub fn SaveIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn SaveIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -205,7 +205,7 @@ pub fn SaveIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 
 /// Search / magnifying glass icon.
 #[component]
-pub fn SearchIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn SearchIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -226,7 +226,7 @@ pub fn SearchIcon(#[props(default = 15)] size: u32, #[props(default)] class: Str
 
 /// Command palette icon.
 #[component]
-pub fn CommandIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn CommandIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -246,7 +246,7 @@ pub fn CommandIcon(#[props(default = 15)] size: u32, #[props(default)] class: St
 
 /// Settings / gear icon.
 #[component]
-pub fn SettingsIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn SettingsIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -267,7 +267,7 @@ pub fn SettingsIcon(#[props(default = 15)] size: u32, #[props(default)] class: S
 
 /// Left sidebar toggle icon.
 #[component]
-pub fn PanelLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn PanelLeftIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -289,7 +289,7 @@ pub fn PanelLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: 
 /// Right sidebar toggle icon.
 #[component]
 pub fn PanelRightIcon(
-    #[props(default = 15)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -312,7 +312,7 @@ pub fn PanelRightIcon(
 
 /// Knowledge graph / network icon.
 #[component]
-pub fn NetworkIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn NetworkIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -336,7 +336,7 @@ pub fn NetworkIcon(#[props(default = 15)] size: u32, #[props(default)] class: St
 
 /// Sun icon (light theme).
 #[component]
-pub fn SunIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn SunIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -364,7 +364,7 @@ pub fn SunIcon(#[props(default = 15)] size: u32, #[props(default)] class: String
 
 /// Moon icon (dark theme).
 #[component]
-pub fn MoonIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn MoonIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -384,7 +384,7 @@ pub fn MoonIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 
 /// Info icon.
 #[component]
-pub fn InfoIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn InfoIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -407,7 +407,7 @@ pub fn InfoIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 /// Help circle icon.
 #[component]
 pub fn HelpCircleIcon(
-    #[props(default = 15)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -431,7 +431,7 @@ pub fn HelpCircleIcon(
 
 /// Exit / LogOut icon.
 #[component]
-pub fn LogOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn LogOutIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -453,7 +453,7 @@ pub fn LogOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: Str
 
 /// Home icon.
 #[component]
-pub fn HomeIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn HomeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -474,7 +474,7 @@ pub fn HomeIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 
 /// Left arrow icon (navigation back).
 #[component]
-pub fn ArrowLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn ArrowLeftIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -496,7 +496,7 @@ pub fn ArrowLeftIcon(#[props(default = 15)] size: u32, #[props(default)] class: 
 /// Right arrow icon (navigation forward).
 #[component]
 pub fn ArrowRightIcon(
-    #[props(default = 15)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -519,7 +519,7 @@ pub fn ArrowRightIcon(
 
 /// Plus icon (new tab).
 #[component]
-pub fn PlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn PlusIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -541,7 +541,7 @@ pub fn PlusIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 /// Up/Down chevrons (vault switcher).
 #[component]
 pub fn ChevronsUpDownIcon(
-    #[props(default = 14)] size: u32,
+    #[props(default = 16)] size: u32,
     #[props(default)] class: String,
 ) -> Element {
     rsx! {
@@ -564,7 +564,7 @@ pub fn ChevronsUpDownIcon(
 
 /// Folder icon (explorer tab).
 #[component]
-pub fn FolderIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn FolderIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -584,7 +584,7 @@ pub fn FolderIcon(#[props(default = 15)] size: u32, #[props(default)] class: Str
 
 /// Tag / Bookmark icon (tags tab).
 #[component]
-pub fn TagIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn TagIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -604,7 +604,7 @@ pub fn TagIcon(#[props(default = 15)] size: u32, #[props(default)] class: String
 
 /// Incoming link / backlinks icon.
 #[component]
-pub fn LinkIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn LinkIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -625,7 +625,7 @@ pub fn LinkIcon(#[props(default = 15)] size: u32, #[props(default)] class: Strin
 
 /// Outgoing link icon.
 #[component]
-pub fn LinkOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn LinkOutIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -647,7 +647,7 @@ pub fn LinkOutIcon(#[props(default = 15)] size: u32, #[props(default)] class: St
 
 /// Document outline / list icon.
 #[component]
-pub fn ListTreeIcon(#[props(default = 15)] size: u32, #[props(default)] class: String) -> Element {
+pub fn ListTreeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -665,6 +665,491 @@ pub fn ListTreeIcon(#[props(default = 15)] size: u32, #[props(default)] class: S
             path { d: "M21 18h-8" }
             path { d: "M3 6v4c0 1.1.9 2 2 2h3" }
             path { d: "M3 10v6c0 1.1.9 2 2 2h3" }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Chevrons / disclosure indicators                                     */
+/* ------------------------------------------------------------------ */
+
+/// Down chevron (dropdown / collapsed disclosure).
+#[component]
+pub fn ChevronDownIcon(
+    #[props(default = 16)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m6 9 6 6 6-6" }
+        }
+    }
+}
+
+/// Right chevron (collapsed tree disclosure).
+#[component]
+pub fn ChevronRightIcon(
+    #[props(default = 16)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m9 18 6-6-6-6" }
+        }
+    }
+}
+
+/// Up chevron.
+#[component]
+pub fn ChevronUpIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m18 15-6-6-6 6" }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Status / editing actions                                             */
+/* ------------------------------------------------------------------ */
+
+/// Checkmark (confirmation, current item).
+#[component]
+pub fn CheckIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M20 6 9 17l-5-5" }
+        }
+    }
+}
+
+/// Pencil / rename action.
+#[component]
+pub fn PencilIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" }
+            path { d: "m15 5 4 4" }
+        }
+    }
+}
+
+/// Trash / delete action.
+#[component]
+pub fn TrashIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M3 6h18" }
+            path { d: "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" }
+            path { d: "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" }
+            path { d: "M10 11v6" }
+            path { d: "M14 11v6" }
+        }
+    }
+}
+
+/// Duplicate / copy action.
+#[component]
+pub fn CopyIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "8", y: "8", width: "14", height: "14", rx: "2" }
+            path { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }
+        }
+    }
+}
+
+/// Up arrow (z-order / navigation).
+#[component]
+pub fn ArrowUpIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m5 12 7-7 7 7" }
+            path { d: "M12 19V5" }
+        }
+    }
+}
+
+/// Down arrow (z-order / navigation).
+#[component]
+pub fn ArrowDownIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M12 5v14" }
+            path { d: "m19 12-7 7-7-7" }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Content / view indicators                                            */
+/* ------------------------------------------------------------------ */
+
+/// Image / attachment preview icon.
+#[component]
+pub fn ImageIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+            circle { cx: "9", cy: "9", r: "2" }
+            path { d: "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" }
+        }
+    }
+}
+
+/// Four-square grid (dot grid / layout toggle).
+#[component]
+pub fn GridIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "3", width: "7", height: "7", rx: "1" }
+            rect { x: "14", y: "3", width: "7", height: "7", rx: "1" }
+            rect { x: "3", y: "14", width: "7", height: "7", rx: "1" }
+            rect { x: "14", y: "14", width: "7", height: "7", rx: "1" }
+        }
+    }
+}
+
+/// Unchecked task box.
+#[component]
+pub fn SquareIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+        }
+    }
+}
+
+/// Checked task box.
+#[component]
+pub fn SquareCheckIcon(
+    #[props(default = 16)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+            path { d: "m8 12 3 3 5-6" }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Canvas tool icons                                                    */
+/* ------------------------------------------------------------------ */
+
+/// Canvas "Move / Select" cursor tool.
+#[component]
+pub fn CursorIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M4 4l7 17 2.5-6.5L20 12 4 4z" }
+        }
+    }
+}
+
+/// Canvas "Hand / Pan" tool.
+#[component]
+pub fn HandIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.5a2 2 0 0 1 2.8-2.8L8 15" }
+        }
+    }
+}
+
+/// Canvas rectangle tool.
+#[component]
+pub fn RectangleIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "4", y: "5", width: "16", height: "14", rx: "1.5" }
+        }
+    }
+}
+
+/// Canvas frame (rounded rectangle) tool.
+#[component]
+pub fn FrameIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "6", width: "18", height: "12", rx: "6" }
+        }
+    }
+}
+
+/// Canvas ellipse tool.
+#[component]
+pub fn OvalIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            circle { cx: "12", cy: "12", r: "8" }
+        }
+    }
+}
+
+/// Canvas diamond tool.
+#[component]
+pub fn DiamondIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M12 3 21 12 12 21 3 12Z" }
+        }
+    }
+}
+
+/// Canvas text tool.
+#[component]
+pub fn TypeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M4 6h16" }
+            path { d: "M12 6v13" }
+            path { d: "M9 19h6" }
+        }
+    }
+}
+
+/// Canvas plain line tool.
+#[component]
+pub fn SlashIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M5 19 19 5" }
+        }
+    }
+}
+
+/// Canvas arrow connector tool.
+#[component]
+pub fn ArrowDiagonalIcon(
+    #[props(default = 16)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M5 19 19 5" }
+            path { d: "M9 5h10v10" }
         }
     }
 }
