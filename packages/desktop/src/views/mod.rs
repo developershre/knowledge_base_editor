@@ -4,4 +4,4 @@ mod settings;
 
 pub use graph::GraphView;
 pub use home::Home;
-pub use settings::SettingsView;
+pub use settings::open_settings_window;

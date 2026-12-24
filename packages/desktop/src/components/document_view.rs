@@ -50,7 +50,7 @@ pub fn DocumentView() -> Element {
                         "flex-1 h-full min-h-0"
                     },
                     ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden",
-                        div { class: "p-6 max-w-3xl mx-auto space-y-2.5",
+                        div { class: "px-8 py-6 max-w-2xl mx-auto space-y-2.5",
                             if !editable {
                                 div { class: "mb-3 flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
                                     span { "PDF document converted to text preview (read-only)." }
@@ -92,7 +92,7 @@ fn BlockItem(block: DocumentBlock, editable: bool) -> Element {
         let rows = draft.lines().count().clamp(2, 18);
 
         return rsx! {
-            div { class: "rounded-md border border-primary/60 bg-card p-3 space-y-2 shadow-sm",
+            div { class: "rounded-lg border border-primary/40 bg-muted/25 p-2.5 space-y-2",
                 // Mini formatting bar for the active raw block
                 div { class: "flex items-center justify-between gap-2 pb-1.5 border-b border-border/60",
                     div { class: "flex items-center gap-1",
@@ -202,9 +202,9 @@ fn BlockItem(block: DocumentBlock, editable: bool) -> Element {
     rsx! {
         div {
             class: if editable {
-                "group relative rounded-md px-2.5 py-1.5 -mx-2.5 hover:bg-accent/35 transition-colors cursor-text"
+                "group relative rounded-lg px-2.5 py-1.5 -mx-2.5 hover:bg-accent/35 transition-colors cursor-text"
             } else {
-                "rounded-md px-2.5 py-1.5 -mx-2.5"
+                "rounded-lg px-2.5 py-1.5 -mx-2.5"
             },
             onclick: move |_| {
                 if editable {
@@ -315,7 +315,7 @@ fn render_inline_spans(spans: &[InlineSpan]) -> Element {
 #[component]
 fn YamlCard(title: String, entries: Vec<YamlEntry>) -> Element {
     rsx! {
-        div { class: "rounded-md border border-border bg-card/60 p-3 space-y-2",
+        div { class: "rounded-xl border border-border bg-card/60 p-3 space-y-2",
             div { class: "text-[11px] font-medium uppercase tracking-wider text-muted-foreground",
                 "{title}"
             }

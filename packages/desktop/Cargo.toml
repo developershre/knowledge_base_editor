@@ -8,6 +8,7 @@ dioxus = { workspace = true, features = ["router"] }
 mindvault-core = { path = "../../crates/mindvault-core" }
 mindvault-storage = { path = "../../crates/mindvault-storage" }
 rfd = "0.17"
+tokio = { version = "1", features = ["sync"] }
 ui = { workspace = true }
 
 [features]

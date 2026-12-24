@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -6,13 +6,17 @@ use std::sync::{Arc, Mutex};
 use mindvault_core::{
     BlockKind, DocumentKind, InlineSpan, VaultManager, VaultNode, parse_document_blocks,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
 
 use crate::migrations::run_migrations;
-use crate::{BacklinkRecord, OutgoingLinkRecord, RecentNoteRecord, SearchHit, StorageError, TagCount};
+use crate::repositories::{LinkRepository, NoteRepository, SettingsRepository, TagRepository};
+use crate::{
+    BacklinkRecord, GraphEdge, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit,
+    StorageError, TagCount, VaultStats,
+};
 
-/// Local SQLite database handle stored in `<vault>/.mindvault/database.sqlite`.
+/// Local SQLite database handle stored in `<vault>/.mindvault/database.sqlite` or app config dir.
 #[derive(Clone)]
 pub struct VaultDatabase {
     conn: Arc<Mutex<Connection>>,
@@ -25,7 +29,16 @@ impl VaultDatabase {
         if !meta_dir.exists() {
             std::fs::create_dir_all(&meta_dir)?;
         }
-        let db_path = meta_dir.join("database.sqlite");
+        Self::open_at(&meta_dir.join("database.sqlite"))
+    }
+
+    /// Open (or create) a SQLite database at an explicit file path (e.g. global app settings DB).
+    pub fn open_at(db_path: &Path) -> Result<Self, StorageError> {
+        if let Some(parent) = db_path.parent()
+            && !parent.exists()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
         let conn = Connection::open(db_path)?;
         Self::configure_and_migrate(conn)
     }
@@ -37,7 +50,9 @@ impl VaultDatabase {
     }
 
     fn configure_and_migrate(conn: Connection) -> Result<Self, StorageError> {
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;",
+        )?;
         run_migrations(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -65,11 +80,10 @@ impl VaultDatabase {
                 Err(_) => continue,
             };
 
-            upsert_document_in_tx(&tx, name, &rel_str, *kind, &content)?;
+            index_document_in_tx(&tx, name, &rel_str, *kind, &content)?;
             indexed_count += 1;
         }
 
-        // Remove deleted documents from index
         let existing_paths: Vec<String> = {
             let mut stmt = tx.prepare("SELECT file_path FROM notes")?;
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -77,21 +91,12 @@ impl VaultDatabase {
         };
 
         for old_path in existing_paths {
-            if !seen_paths.contains(&old_path)
-                && let Some(note_id) = tx
-                    .query_row(
-                        "SELECT id FROM notes WHERE file_path = ?1",
-                        params![old_path],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-            {
-                tx.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])?;
-                tx.execute("DELETE FROM notes WHERE id = ?1", params![note_id])?;
+            if !seen_paths.contains(&old_path) {
+                NoteRepository::delete_by_path_in_tx(&tx, &old_path)?;
             }
         }
 
-        resolve_all_links_in_tx(&tx)?;
+        LinkRepository::resolve_all_in_tx(&tx)?;
         tx.commit()?;
         Ok(indexed_count)
     }
@@ -108,76 +113,28 @@ impl VaultDatabase {
 
         let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
         let tx = conn.transaction()?;
-        upsert_document_in_tx(&tx, &title, &rel_str, kind, content)?;
-        resolve_all_links_in_tx(&tx)?;
+        index_document_in_tx(&tx, &title, &rel_str, kind, content)?;
+        LinkRepository::resolve_all_in_tx(&tx)?;
         tx.commit()?;
         Ok(())
     }
 
+    /// List all indexed documents.
+    pub fn list_notes(&self) -> Result<Vec<NoteSummary>, StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        NoteRepository::list_all(&conn)
+    }
+
     /// Full-text search across indexed titles, paths, and document bodies using SQLite FTS5.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StorageError> {
-        let trimmed = query.trim();
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-
-        if trimmed.is_empty() {
-            let mut stmt = conn.prepare(
-                "SELECT id, title, file_path, doc_kind FROM notes ORDER BY updated_at DESC LIMIT ?1",
-            )?;
-            let rows = stmt.query_map(params![limit as i64], |row| {
-                Ok(SearchHit {
-                    note_id: row.get(0)?,
-                    title: row.get(1)?,
-                    file_path: PathBuf::from(row.get::<_, String>(2)?),
-                    doc_kind: row.get(3)?,
-                    snippet: String::new(),
-                })
-            })?;
-            return Ok(rows.collect::<Result<Vec<_>, _>>()?);
-        }
-
-        let fts_query = build_fts_query(trimmed);
-        let mut stmt = conn.prepare(
-            "SELECT n.id, n.title, n.file_path, n.doc_kind, snippet(notes_fts, 3, '', '', '…', 14)
-             FROM notes_fts f
-             JOIN notes n ON n.id = f.note_id
-             WHERE notes_fts MATCH ?1
-             ORDER BY rank
-             LIMIT ?2",
-        )?;
-
-        let rows = stmt.query_map(params![fts_query, limit as i64], |row| {
-            Ok(SearchHit {
-                note_id: row.get(0)?,
-                title: row.get(1)?,
-                file_path: PathBuf::from(row.get::<_, String>(2)?),
-                doc_kind: row.get(3)?,
-                snippet: row.get(4)?,
-            })
-        })?;
-
-        Ok(rows.collect::<Result<Vec<_>, _>>()? )
+        NoteRepository::search_fts(&conn, query, limit)
     }
 
     /// Return all incoming WikiLinks (backlinks) pointing to the given document path.
     pub fn backlinks_for(&self, rel_path: &Path) -> Result<Vec<BacklinkRecord>, StorageError> {
-        let rel_str = normalize_rel_path(rel_path);
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT src.title, src.file_path, l.target_text
-             FROM links l
-             JOIN notes tgt ON tgt.id = l.target_note_id
-             JOIN notes src ON src.id = l.source_note_id
-             WHERE tgt.file_path = ?1
-             ORDER BY src.title COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map(params![rel_str], |row| {
-            Ok(BacklinkRecord {
-                source_title: row.get(0)?,
-                source_path: PathBuf::from(row.get::<_, String>(1)?),
-                target_text: row.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        LinkRepository::backlinks_for(&conn, &normalize_rel_path(rel_path))
     }
 
     /// Return all outgoing WikiLinks from the given document path.
@@ -185,134 +142,92 @@ impl VaultDatabase {
         &self,
         rel_path: &Path,
     ) -> Result<Vec<OutgoingLinkRecord>, StorageError> {
-        let rel_str = normalize_rel_path(rel_path);
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT l.target_text, tgt.file_path, l.heading
-             FROM links l
-             JOIN notes src ON src.id = l.source_note_id
-             LEFT JOIN notes tgt ON tgt.id = l.target_note_id
-             WHERE src.file_path = ?1
-             ORDER BY l.id",
-        )?;
-        let rows = stmt.query_map(params![rel_str], |row| {
-            let target_path: Option<String> = row.get(1)?;
-            Ok(OutgoingLinkRecord {
-                target_text: row.get(0)?,
-                target_path: target_path.as_ref().map(PathBuf::from),
-                heading: row.get(2)?,
-                resolved: target_path.is_some(),
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        LinkRepository::outgoing_for(&conn, &normalize_rel_path(rel_path))
+    }
+
+    /// Return all resolved note-to-note edges for graph visualization.
+    pub fn all_resolved_edges(&self) -> Result<Vec<GraphEdge>, StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        LinkRepository::all_resolved_edges(&conn)
     }
 
     /// Return all tags associated with the given document path.
     pub fn tags_for(&self, rel_path: &Path) -> Result<Vec<String>, StorageError> {
-        let rel_str = normalize_rel_path(rel_path);
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT t.name
-             FROM tags t
-             JOIN note_tags nt ON nt.tag_id = t.id
-             JOIN notes n ON n.id = nt.note_id
-             WHERE n.file_path = ?1
-             ORDER BY t.name COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map(params![rel_str], |row| row.get::<_, String>(0))?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        TagRepository::tags_for(&conn, &normalize_rel_path(rel_path))
     }
 
     /// Return all indexed tags across the vault with note counts.
     pub fn all_tags(&self) -> Result<Vec<TagCount>, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT t.name, COUNT(nt.note_id) AS cnt
-             FROM tags t
-             JOIN note_tags nt ON nt.tag_id = t.id
-             GROUP BY t.id, t.name
-             ORDER BY cnt DESC, t.name COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(TagCount {
-                name: row.get(0)?,
-                count: row.get::<_, i64>(1)? as usize,
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        TagRepository::all_tags(&conn)
+    }
+
+    /// Return all notes carrying a specific tag.
+    pub fn notes_with_tag(&self, tag: &str) -> Result<Vec<NoteSummary>, StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        TagRepository::notes_with_tag(&conn, tag)
     }
 
     /// Record that a note was opened in `recent_notes`.
     pub fn record_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
-        let rel_str = normalize_rel_path(rel_path);
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        if let Some(note_id) = conn
-            .query_row(
-                "SELECT id FROM notes WHERE file_path = ?1",
-                params![rel_str],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-        {
-            conn.execute(
-                "INSERT INTO recent_notes (note_id, opened_at, open_count)
-                 VALUES (?1, datetime('now'), 1)
-                 ON CONFLICT(note_id) DO UPDATE SET
-                   opened_at = datetime('now'),
-                   open_count = open_count + 1",
-                params![note_id],
-            )?;
-        }
-        Ok(())
+        NoteRepository::record_recent(&conn, &normalize_rel_path(rel_path))
     }
 
     /// Fetch recently opened notes.
     pub fn recent_notes(&self, limit: usize) -> Result<Vec<RecentNoteRecord>, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT n.title, n.file_path, r.opened_at, r.open_count
-             FROM recent_notes r
-             JOIN notes n ON n.id = r.note_id
-             ORDER BY r.opened_at DESC
-             LIMIT ?1",
-        )?;
-        let rows = stmt.query_map(params![limit as i64], |row| {
-            Ok(RecentNoteRecord {
-                title: row.get(0)?,
-                file_path: PathBuf::from(row.get::<_, String>(1)?),
-                opened_at: row.get(2)?,
-                open_count: row.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        NoteRepository::recent_notes(&conn, limit)
     }
 
     /// Read a persisted setting from SQLite.
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let val = conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                params![key],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(val)
+        SettingsRepository::get(&conn, key)
     }
 
     /// Persist a setting in SQLite.
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        SettingsRepository::set(&conn, key, value)
+    }
+
+    /// Record an opened vault in the `vaults` table.
+    pub fn record_vault_open(&self, name: &str, root_path: &Path) -> Result<(), StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let path_str = root_path.to_string_lossy().replace('\\', "/");
+        let id = Uuid::new_v4().to_string();
         conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
+            "INSERT INTO vaults (id, name, root_path, last_opened_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT(root_path) DO UPDATE SET
+               name = excluded.name,
+               last_opened_at = datetime('now')",
+            params![id, name, path_str],
         )?;
         Ok(())
     }
+
+    /// Return aggregate SQLite index statistics.
+    pub fn stats(&self) -> Result<VaultStats, StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let notes_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
+        let links_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM links", [], |r| r.get(0))?;
+        let tags_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
+        Ok(VaultStats {
+            notes_count: notes_count as usize,
+            links_count: links_count as usize,
+            tags_count: tags_count as usize,
+        })
+    }
 }
 
-fn upsert_document_in_tx(
+fn index_document_in_tx(
     tx: &Transaction<'_>,
     title: &str,
     rel_path: &str,
@@ -320,43 +235,11 @@ fn upsert_document_in_tx(
     content: &str,
 ) -> Result<(), StorageError> {
     let hash = compute_hash(content);
-    let existing_id: Option<String> = tx
-        .query_row(
-            "SELECT id FROM notes WHERE file_path = ?1",
-            params![rel_path],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let note_id = NoteRepository::upsert_in_tx(tx, title, rel_path, kind, &hash, content)?;
 
-    let note_id = match existing_id {
-        Some(id) => {
-            tx.execute(
-                "UPDATE notes SET title = ?1, doc_kind = ?2, content_hash = ?3, updated_at = datetime('now'), indexed_at = datetime('now') WHERE id = ?4",
-                params![title, kind.badge_label(), hash, id],
-            )?;
-            id
-        }
-        None => {
-            let id = Uuid::new_v4().to_string();
-            tx.execute(
-                "INSERT INTO notes (id, title, file_path, doc_kind, content_hash, created_at, updated_at, indexed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'), datetime('now'), datetime('now'))",
-                params![id, title, rel_path, kind.badge_label(), hash],
-            )?;
-            id
-        }
-    };
-
-    // Update FTS5 row
-    tx.execute("DELETE FROM notes_fts WHERE note_id = ?1", params![note_id])?;
-    tx.execute(
-        "INSERT INTO notes_fts (note_id, title, file_path, body) VALUES (?1, ?2, ?3, ?4)",
-        params![note_id, title, rel_path, content],
-    )?;
-
-    // Extract tags & WikiLinks from parsed blocks
     let blocks = parse_document_blocks(kind, content);
     let mut extracted_tags: Vec<String> = Vec::new();
+    let mut extracted_aliases: Vec<String> = Vec::new();
     let mut extracted_links: Vec<(String, Option<String>)> = Vec::new();
 
     for block in &blocks {
@@ -364,20 +247,11 @@ fn upsert_document_in_tx(
             BlockKind::Frontmatter { entries } | BlockKind::YamlSection { entries } => {
                 for entry in entries {
                     if entry.key.eq_ignore_ascii_case("tags") {
-                        for item in &entry.items {
-                            let clean = item.trim().trim_start_matches('#').to_string();
-                            if !clean.is_empty() {
-                                extracted_tags.push(clean);
-                            }
-                        }
-                        if !entry.value.is_empty() {
-                            for part in entry.value.split(',') {
-                                let clean = part.trim().trim_start_matches('#').to_string();
-                                if !clean.is_empty() {
-                                    extracted_tags.push(clean);
-                                }
-                            }
-                        }
+                        collect_yaml_list_or_csv(entry, true, &mut extracted_tags);
+                    } else if entry.key.eq_ignore_ascii_case("aliases")
+                        || entry.key.eq_ignore_ascii_case("alias")
+                    {
+                        collect_yaml_list_or_csv(entry, false, &mut extracted_aliases);
                     }
                 }
             }
@@ -395,88 +269,41 @@ fn upsert_document_in_tx(
         }
     }
 
-    // Refresh note_tags
-    tx.execute("DELETE FROM note_tags WHERE note_id = ?1", params![note_id])?;
-    let unique_tags: HashSet<String> = extracted_tags.into_iter().collect();
-    for tag in unique_tags {
-        tx.execute(
-            "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
-            params![tag],
-        )?;
-        let tag_id: i64 = tx.query_row(
-            "SELECT id FROM tags WHERE name = ?1",
-            params![tag],
-            |r| r.get(0),
-        )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO note_tags (note_id, tag_id) VALUES (?1, ?2)",
-            params![note_id, tag_id],
-        )?;
-    }
-
-    // Refresh outgoing links
-    tx.execute(
-        "DELETE FROM links WHERE source_note_id = ?1",
-        params![note_id],
-    )?;
-    for (target_text, heading) in extracted_links {
-        tx.execute(
-            "INSERT INTO links (source_note_id, target_note_id, target_text, link_type, heading)
-             VALUES (?1, NULL, ?2, 'wikilink', ?3)",
-            params![note_id, target_text, heading],
-        )?;
-    }
+    TagRepository::replace_for_note_in_tx(tx, &note_id, extracted_tags)?;
+    NoteRepository::replace_aliases_in_tx(tx, &note_id, &extracted_aliases)?;
+    LinkRepository::replace_outgoing_in_tx(tx, &note_id, &extracted_links)?;
 
     Ok(())
 }
 
-fn resolve_all_links_in_tx(tx: &Transaction<'_>) -> Result<(), StorageError> {
-    let mut title_map: HashMap<String, String> = HashMap::new();
-    {
-        let mut stmt = tx.prepare("SELECT id, title, file_path FROM notes")?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (id, title, file_path) = row?;
-            title_map.insert(title.to_lowercase(), id.clone());
-            let stem = Path::new(&file_path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&title)
-                .to_lowercase();
-            title_map.entry(stem).or_insert(id);
+fn collect_yaml_list_or_csv(
+    entry: &mindvault_core::YamlEntry,
+    strip_hash: bool,
+    out: &mut Vec<String>,
+) {
+    for item in &entry.items {
+        let val = if strip_hash {
+            item.trim().trim_start_matches('#')
+        } else {
+            item.trim()
+        };
+        if !val.is_empty() {
+            out.push(val.to_string());
         }
     }
-
-    let links: Vec<(i64, String)> = {
-        let mut stmt = tx.prepare("SELECT id, target_text FROM links")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
-
-    for (link_id, target_text) in links {
-        let base = target_text
-            .split('|')
-            .next()
-            .unwrap_or(&target_text)
-            .split('#')
-            .next()
-            .unwrap_or(&target_text)
-            .trim()
-            .to_lowercase();
-        let target_id = title_map.get(&base).cloned();
-        tx.execute(
-            "UPDATE links SET target_note_id = ?1 WHERE id = ?2",
-            params![target_id, link_id],
-        )?;
+    if !entry.value.is_empty() {
+        let raw = entry.value.trim().trim_matches(&['[', ']'][..]);
+        for part in raw.split(',') {
+            let val = if strip_hash {
+                part.trim().trim_start_matches('#')
+            } else {
+                part.trim()
+            };
+            if !val.is_empty() {
+                out.push(val.to_string());
+            }
+        }
     }
-
-    Ok(())
 }
 
 fn collect_wikilinks_from_spans(spans: &[InlineSpan], out: &mut Vec<(String, Option<String>)>) {
@@ -551,25 +378,6 @@ fn compute_hash(content: &str) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-fn build_fts_query(input: &str) -> String {
-    input
-        .split_whitespace()
-        .map(|term| {
-            let clean: String = term
-                .chars()
-                .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-                .collect();
-            if clean.is_empty() {
-                String::new()
-            } else {
-                format!("{clean}*")
-            }
-        })
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,18 +385,18 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn rebuild_indexes_notes_links_tags_and_fts_search() {
+    fn rebuild_indexes_notes_aliases_links_tags_and_graph_edges() {
         let dir = tempdir().unwrap();
         VaultManager::open_vault(dir.path()).unwrap();
 
         fs::write(
             dir.path().join("Rust.md"),
-            "---\ntags:\n  - programming\n  - rust\n---\n\n# Rust\n\nMemory safety with [[Ownership]].\n",
+            "---\ntags:\n  - programming\n  - rust\n---\n\n# Rust\n\nMemory safety with [[Borrow Checker]].\n",
         )
         .unwrap();
         fs::write(
             dir.path().join("Ownership.md"),
-            "# Ownership\n\nCore concept in [[Rust]] and #systems.\n",
+            "---\naliases: [Borrow Checker]\n---\n\n# Ownership\n\nCore concept in [[Rust]] and #systems.\n",
         )
         .unwrap();
 
@@ -601,19 +409,25 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].title, "Rust");
 
-        // Backlinks
+        // Backlinks resolved via alias [[Borrow Checker]] -> Ownership.md
         let backlinks = db.backlinks_for(Path::new("Ownership.md")).unwrap();
         assert_eq!(backlinks.len(), 1);
         assert_eq!(backlinks[0].source_title, "Rust");
 
-        // Outgoing links
-        let outgoing = db.outgoing_links_for(Path::new("Rust.md")).unwrap();
-        assert_eq!(outgoing.len(), 1);
-        assert!(outgoing[0].resolved);
+        // Graph edges
+        let edges = db.all_resolved_edges().unwrap();
+        assert_eq!(edges.len(), 2);
 
-        // Tags
-        let tags = db.all_tags().unwrap();
-        assert_eq!(tags.len(), 3);
+        // Tag filtering
+        let rust_tagged = db.notes_with_tag("rust").unwrap();
+        assert_eq!(rust_tagged.len(), 1);
+        assert_eq!(rust_tagged[0].title, "Rust");
+
+        // Stats
+        let stats = db.stats().unwrap();
+        assert_eq!(stats.notes_count, 2);
+        assert_eq!(stats.links_count, 2);
+        assert_eq!(stats.tags_count, 3);
     }
 
     #[test]

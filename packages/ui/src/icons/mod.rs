@@ -522,3 +522,221 @@ pub fn HomeIcon(
         }
     }
 }
+
+/// Left arrow icon (navigation back).
+#[component]
+pub fn ArrowLeftIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m12 19-7-7 7-7" }
+            path { d: "M19 12H5" }
+        }
+    }
+}
+
+/// Right arrow icon (navigation forward).
+#[component]
+pub fn ArrowRightIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M5 12h14" }
+            path { d: "m12 5 7 7-7 7" }
+        }
+    }
+}
+
+/// Plus icon (new tab).
+#[component]
+pub fn PlusIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M5 12h14" }
+            path { d: "M12 5v14" }
+        }
+    }
+}
+
+/// Up/Down chevrons (vault switcher).
+#[component]
+pub fn ChevronsUpDownIcon(
+    #[props(default = 14)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m7 15 5 5 5-5" }
+            path { d: "m7 9 5-5 5 5" }
+        }
+    }
+}
+
+/// Folder icon (explorer tab).
+#[component]
+pub fn FolderIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }
+        }
+    }
+}
+
+/// Tag / Bookmark icon (tags tab).
+#[component]
+pub fn TagIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" }
+        }
+    }
+}
+
+/// Incoming link / backlinks icon.
+#[component]
+pub fn LinkIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }
+            path { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }
+        }
+    }
+}
+
+/// Outgoing link icon.
+#[component]
+pub fn LinkOutIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M15 3h6v6" }
+            path { d: "M10 14 21 3" }
+            path { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }
+        }
+    }
+}
+
+/// Document outline / list icon.
+#[component]
+pub fn ListTreeIcon(
+    #[props(default = 15)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M21 12h-8" }
+            path { d: "M21 6H8" }
+            path { d: "M21 18h-8" }
+            path { d: "M3 6v4c0 1.1.9 2 2 2h3" }
+            path { d: "M3 10v6c0 1.1.9 2 2 2h3" }
+        }
+    }
+}

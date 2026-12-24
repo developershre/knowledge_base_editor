@@ -1,5 +1,14 @@
 use std::path::PathBuf;
 
+/// Summary of an indexed document in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSummary {
+    pub id: String,
+    pub title: String,
+    pub file_path: PathBuf,
+    pub doc_kind: String,
+}
+
 /// Full-text search hit returned by SQLite FTS5.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
@@ -27,6 +36,15 @@ pub struct OutgoingLinkRecord {
     pub resolved: bool,
 }
 
+/// Resolved edge between two notes for graph visualization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphEdge {
+    pub source_title: String,
+    pub source_path: PathBuf,
+    pub target_title: String,
+    pub target_path: PathBuf,
+}
+
 /// Tag name and number of notes carrying that tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TagCount {
@@ -41,4 +59,12 @@ pub struct RecentNoteRecord {
     pub file_path: PathBuf,
     pub opened_at: String,
     pub open_count: i64,
+}
+
+/// Aggregate SQLite index statistics for the active vault.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VaultStats {
+    pub notes_count: usize,
+    pub links_count: usize,
+    pub tags_count: usize,
 }

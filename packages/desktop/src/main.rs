@@ -1,14 +1,16 @@
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder, use_window};
 use dioxus::prelude::*;
 
-use components::{DesktopTitlebar, StatusBar, WorkspaceToolbar};
-use state::{ActivePage, LeftPanel, WorkspaceState};
+use components::{DesktopTitlebar, StatusBar};
+use state::{
+    LeftPanel, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH, SettingsEvent, WorkspaceState,
+};
 use ui::components::ui::button::{Button, ButtonVariant};
 use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
 use ui::components::ui::input::Input;
 use ui::components::ui::label::Label;
 use ui::icons::MindVaultLogo;
-use views::Home;
+use views::{Home, open_settings_window};
 
 mod components;
 mod state;
@@ -21,7 +23,7 @@ enum Route {
     Home {},
 }
 
-const MAIN_CSS: Asset = asset!("/assets/main.css");
+pub(crate) const MAIN_CSS: Asset = asset!("/assets/main.css");
 
 fn main() {
     let window = WindowBuilder::new()
@@ -30,14 +32,33 @@ fn main() {
         .with_inner_size(LogicalSize::new(1280.0, 800.0));
 
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(window))
+        .with_cfg(Config::new().with_window(window).with_menu(None))
         .launch(App);
 }
 
 #[component]
 fn App() -> Element {
     let mut state = WorkspaceState::new();
+    let tx = use_hook(|| {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<SettingsEvent>();
+        let mut listener_state = state;
+        spawn(async move {
+            while let Some(event) = rx.recv().await {
+                match event {
+                    SettingsEvent::DarkMode(dark) => listener_state.set_dark_mode(dark),
+                    SettingsEvent::LeftSidebar(open) => listener_state.left_sidebar_open.set(open),
+                    SettingsEvent::RightSidebar(open) => listener_state.right_sidebar_open.set(open),
+                    SettingsEvent::EditorMode(mode) => listener_state.editor_mode.set(mode),
+                    SettingsEvent::RebuildIndex => listener_state.rebuild_database_index(),
+                }
+            }
+        });
+        tx
+    });
+    state.settings_tx.set(Some(tx));
     use_context_provider(|| state);
+    let window = use_window();
+    let win_for_keys = window.clone();
 
     let dark = (state.dark_mode)();
     let about_open = (state.about_open)();
@@ -54,10 +75,51 @@ fn App() -> Element {
 
         div {
             tabindex: 0,
-            class: if dark {
-                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none"
-            } else {
-                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none"
+            class: {
+                let theme_cls = if dark { "dark " } else { "" };
+                let resize_cls = if (state.resizing_left_sidebar)() || (state.resizing_right_sidebar)() {
+                    " select-none cursor-col-resize"
+                } else {
+                    ""
+                };
+                format!("{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none{resize_cls}")
+            },
+            onmousemove: move |e: MouseEvent| {
+                if (state.resizing_left_sidebar)() {
+                    let x = e.client_coordinates().x;
+                    let clamped = x.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH);
+                    state.left_sidebar_width.set(clamped);
+                } else if (state.resizing_right_sidebar)() {
+                    let scale = window.scale_factor();
+                    let win_w = window.inner_size().width as f64 / scale;
+                    let w = (win_w - e.client_coordinates().x)
+                        .clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH);
+                    state.right_sidebar_width.set(w);
+                }
+            },
+            onmouseup: move |_| {
+                if (state.resizing_left_sidebar)() {
+                    state.resizing_left_sidebar.set(false);
+                    state.save_app_setting(
+                        "left_sidebar_width",
+                        &format!("{:.0}", (state.left_sidebar_width)()),
+                    );
+                }
+                if (state.resizing_right_sidebar)() {
+                    state.resizing_right_sidebar.set(false);
+                    state.save_app_setting(
+                        "right_sidebar_width",
+                        &format!("{:.0}", (state.right_sidebar_width)()),
+                    );
+                }
+            },
+            onmouseleave: move |_| {
+                if (state.resizing_left_sidebar)() {
+                    state.resizing_left_sidebar.set(false);
+                }
+                if (state.resizing_right_sidebar)() {
+                    state.resizing_right_sidebar.set(false);
+                }
             },
             onkeydown: move |e: KeyboardEvent| {
                 let ctrl = e.modifiers().ctrl();
@@ -85,14 +147,13 @@ fn App() -> Element {
                     }
                     Key::Character(ref ch) if ch == "," => {
                         e.prevent_default();
-                        state.active_page.set(ActivePage::Settings);
+                        open_settings_window(&state, &win_for_keys);
                     }
                     _ => {}
                 }
             },
 
             DesktopTitlebar {}
-            WorkspaceToolbar {}
 
             main { class: "flex-1 flex min-h-0 overflow-hidden",
                 Router::<Route> {}
