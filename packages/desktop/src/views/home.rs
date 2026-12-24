@@ -31,7 +31,6 @@ pub fn Home() -> Element {
     let tabs = (state.open_tabs)();
     let active_idx = (state.active_tab_index)();
     let vault = (state.vault)();
-    let recent = (state.recent_notes)();
 
     let mut tracked_title_path = use_signal(|| Option::<std::path::PathBuf>::None);
     let mut title_draft = use_signal(String::new);
@@ -250,37 +249,6 @@ pub fn Home() -> Element {
                                             span { class: "flex items-center gap-2.5",
                                                 NetworkIcon { size: 14, class: "text-muted-foreground" }
                                                 "Knowledge graph"
-                                            }
-                                        }
-                                    }
-
-                                    if !recent.is_empty() {
-                                        div { class: "pt-3 border-t border-border/60 space-y-1",
-                                            div { class: "px-3 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
-                                                "Recent"
-                                            }
-                                            for item in recent.into_iter().take(5) {
-                                                {
-                                                    let path = item.file_path.clone();
-                                                    let remove_path = item.file_path.clone();
-                                                    rsx! {
-                                                        div { class: "group flex items-center gap-1 rounded-lg hover:bg-accent/50 pr-1",
-                                                            button {
-                                                                r#type: "button",
-                                                                class: "flex-1 text-left px-3 py-1.5 text-xs text-muted-foreground group-hover:text-foreground transition-colors truncate",
-                                                                onclick: move |_| state.open_note(path.clone()),
-                                                                "{item.title}"
-                                                            }
-                                                            button {
-                                                                r#type: "button",
-                                                                title: "Remove from recent",
-                                                                class: "opacity-0 group-hover:opacity-100 h-5 w-5 rounded inline-flex items-center justify-center text-xs text-muted-foreground hover:text-destructive transition-opacity",
-                                                                onclick: move |_| state.remove_recent_note(remove_path.clone()),
-                                                                "×"
-                                                            }
-                                                        }
-                                                    }
-                                                }
                                             }
                                         }
                                     }

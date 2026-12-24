@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
 use mindvault_core::{replace_block_raw, DocumentKind, VaultInfo, VaultManager, VaultNode};
 use mindvault_storage::{
     BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultDatabase, VaultStats,
+    VaultDatabase, VaultEntry, VaultStats,
 };
 
 pub const MIN_LEFT_SIDEBAR_WIDTH: f64 = 180.0;
@@ -107,14 +108,17 @@ pub struct WorkspaceState {
     pub hardware_acceleration: Signal<bool>,
     pub status_message: Signal<Option<String>>,
     pub about_open: Signal<bool>,
+    pub show_welcome_page: Signal<bool>,
     pub settings_tx: Signal<Option<tokio::sync::mpsc::UnboundedSender<SettingsEvent>>>,
 
     // Vault & Document state
     pub app_db: Signal<Option<VaultDatabase>>,
     pub vault: Signal<Option<VaultInfo>>,
+    pub known_vaults: Signal<Vec<VaultEntry>>,
     pub db: Signal<Option<VaultDatabase>>,
     pub vault_stats: Signal<VaultStats>,
     pub vault_tree: Signal<Vec<VaultNode>>,
+    pub collapsed_folders: Signal<HashSet<PathBuf>>,
     pub active_note_path: Signal<Option<PathBuf>>,
     pub active_note_content: Signal<String>,
     pub active_doc_kind: Signal<DocumentKind>,
@@ -206,6 +210,19 @@ impl WorkspaceState {
             None
         };
 
+        let initial_vaults = app_db
+            .as_ref()
+            .and_then(|d| d.list_vaults().ok())
+            .unwrap_or_default();
+
+        let has_last_vault = last_vault.as_ref().is_some_and(|p| p.exists());
+        let onboarding_done = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("onboarding_completed").ok().flatten())
+            .map(|v| v == "true")
+            .unwrap_or(false)
+            || has_last_vault;
+
         let mut state = Self {
             dark_mode: use_signal(|| initial_dark),
             left_sidebar_open: use_signal(|| true),
@@ -226,12 +243,15 @@ impl WorkspaceState {
             hardware_acceleration: use_signal(|| initial_hw_accel),
             status_message: use_signal(|| None),
             about_open: use_signal(|| false),
+            show_welcome_page: use_signal(move || !onboarding_done),
             settings_tx: use_signal(|| None),
             app_db: use_signal(|| app_db),
             vault: use_signal(|| None),
+            known_vaults: use_signal(|| initial_vaults),
             db: use_signal(|| None),
             vault_stats: use_signal(VaultStats::default),
             vault_tree: use_signal(Vec::new),
+            collapsed_folders: use_signal(HashSet::new),
             active_note_path: use_signal(|| None),
             active_note_content: use_signal(String::new),
             active_doc_kind: use_signal(|| DocumentKind::Markdown),
@@ -257,20 +277,30 @@ impl WorkspaceState {
 
         if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
             state.open_vault_path(vault_path);
-        } else {
+        } else if onboarding_done {
             state.ensure_workspace();
         }
 
         state
     }
 
-    /// Return the default local workspace folder so users can create notes and canvases without picking a vault.
-    fn default_workspace_dir() -> PathBuf {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        base.join("Orynthia").join("Workspace")
+    /// Mark first-run onboarding as completed so future launches open directly into the workspace.
+    pub fn complete_onboarding(&mut self) {
+        self.show_welcome_page.set(false);
+        self.save_app_setting("onboarding_completed", "true");
+    }
+
+    /// Return the app's own self-contained vault folder (`data/vault`) so nothing needs to be stored in OS folders.
+    pub fn default_workspace_dir() -> PathBuf {
+        let manifest_vault = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("data")
+            .join("vault");
+        if manifest_vault.parent().is_some_and(|p| p.exists()) || cfg!(debug_assertions) {
+            return manifest_vault;
+        }
+        PathBuf::from("data").join("vault")
     }
 
     /// Ensure a workspace directory is active, creating and opening the default workspace if needed.
@@ -336,6 +366,9 @@ impl WorkspaceState {
                 self.save_app_setting("last_vault_path", &root.to_string_lossy());
                 if let Some(app_db) = (self.app_db)() {
                     let _ = app_db.record_vault_open(&name, &root);
+                    if let Ok(list) = app_db.list_vaults() {
+                        self.known_vaults.set(list);
+                    }
                 }
                 match VaultDatabase::open(&root) {
                     Ok(database) => {
@@ -362,6 +395,16 @@ impl WorkspaceState {
         }
     }
 
+    /// Remove a folder from the added/known vaults dropdown without deleting files on disk.
+    pub fn remove_known_vault(&mut self, root_path: PathBuf) {
+        if let Some(app_db) = (self.app_db)() {
+            let _ = app_db.remove_vault(&root_path);
+            if let Ok(list) = app_db.list_vaults() {
+                self.known_vaults.set(list);
+            }
+        }
+    }
+
     /// Rescan the currently opened vault's folder and document tree.
     pub fn refresh_tree(&mut self) {
         if let Some(info) = (self.vault)() {
@@ -370,6 +413,36 @@ impl WorkspaceState {
                 Err(err) => self.notify(format!("Scan error: {err}")),
             }
         }
+    }
+
+    pub fn is_folder_collapsed(&self, rel_path: &PathBuf) -> bool {
+        self.collapsed_folders.read().contains(rel_path)
+    }
+
+    pub fn toggle_folder_collapsed(&mut self, rel_path: PathBuf) {
+        let mut set = self.collapsed_folders.write();
+        if !set.remove(&rel_path) {
+            set.insert(rel_path);
+        }
+    }
+
+    pub fn collapse_all_folders(&mut self) {
+        fn collect_folders(nodes: &[VaultNode], out: &mut HashSet<PathBuf>) {
+            for n in nodes {
+                if let VaultNode::Folder { relative_path, children, .. } = n {
+                    out.insert(relative_path.clone());
+                    collect_folders(children, out);
+                }
+            }
+        }
+        let tree = (self.vault_tree)();
+        let mut next = HashSet::new();
+        collect_folders(&tree, &mut next);
+        self.collapsed_folders.set(next);
+    }
+
+    pub fn expand_all_folders(&mut self) {
+        self.collapsed_folders.write().clear();
     }
 
     /// Refresh backlinks, outgoing links, and tags for the active document from SQLite.
@@ -554,6 +627,22 @@ impl WorkspaceState {
         };
         if (self.is_dirty)() {
             self.save_active_note();
+        }
+        if DocumentKind::from_path(&rel_path) == Some(DocumentKind::Pdf) {
+            let label = rel_path.display().to_string();
+            if let Some(database) = (self.db)() {
+                let _ = database.record_recent_note(&rel_path);
+            }
+            self.active_note_path.set(Some(rel_path));
+            self.active_note_content.set(String::new());
+            self.active_doc_kind.set(DocumentKind::Pdf);
+            self.active_doc_editable.set(false);
+            self.editing_block_id.set(None);
+            self.is_dirty.set(false);
+            self.active_page.set(ActivePage::Workspace);
+            self.refresh_active_metadata();
+            self.notify(format!("Opened {label}"));
+            return;
         }
         match VaultManager::read_document(&info.root_path, &rel_path) {
             Ok(doc) => {
@@ -844,7 +933,15 @@ impl WorkspaceState {
                     self.open_tabs.set(tabs);
 
                     if let Some(database) = (self.db)() {
-                        let _ = database.rebuild_index(&info.root_path);
+                        let _ = database.delete_document(&old_rel);
+                        let kind = DocumentKind::from_path(&new_rel).unwrap_or(DocumentKind::Markdown);
+                        if kind != DocumentKind::Pdf {
+                            if let Ok(content) = VaultManager::read_note(&info.root_path, &new_rel) {
+                                let _ = database.index_document(&new_rel, kind, &content);
+                            }
+                        } else {
+                            let _ = database.index_document(&new_rel, kind, &display_title);
+                        }
                     }
                     self.refresh_tree();
                     self.refresh_active_metadata();
@@ -878,7 +975,7 @@ impl WorkspaceState {
             self.select_tab(next_idx);
         }
         if let Some(database) = (self.db)() {
-            let _ = database.rebuild_index(&info.root_path);
+            let _ = database.delete_document(&rel_path);
         }
         self.refresh_tree();
         self.refresh_active_metadata();
@@ -909,7 +1006,7 @@ impl WorkspaceState {
             }
         }
         if let Some(database) = (self.db)() {
-            let _ = database.rebuild_index(&info.root_path);
+            let _ = database.delete_folder_prefix(&rel_path);
         }
         self.refresh_tree();
         self.refresh_active_metadata();
@@ -949,7 +1046,14 @@ impl WorkspaceState {
 
                 if reindex_db {
                     if let Some(database) = (self.db)() {
-                        let _ = database.rebuild_index(&info.root_path);
+                        if let Some(cur_rel) = (self.active_note_path)() {
+                            if cur_rel != old_rel {
+                                let _ = database.delete_document(&old_rel);
+                            }
+                            let kind = (self.active_doc_kind)();
+                            let content = (self.active_note_content)();
+                            let _ = database.index_document(&cur_rel, kind, &content);
+                        }
                     }
                     self.refresh_active_metadata();
                 }

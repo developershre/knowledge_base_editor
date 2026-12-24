@@ -21,8 +21,10 @@ use crate::views::open_settings_window;
 pub fn LeftSidebar() -> Element {
     let mut state = use_context::<WorkspaceState>();
     let window = use_window();
+    let mut vault_menu_open = use_signal(|| false);
     let active = (state.left_panel)();
     let vault = (state.vault)();
+    let known_vaults = (state.known_vaults)();
     let tree = (state.vault_tree)();
     let query = (state.search_query)();
     let width = (state.left_sidebar_width)();
@@ -77,6 +79,19 @@ pub fn LeftSidebar() -> Element {
                                     class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
                                     onclick: move |_| state.new_folder_dialog_open.set(true),
                                     FolderPlusIcon { size: 14 }
+                                }
+                                button {
+                                    r#type: "button",
+                                    title: "Collapse / Expand All Folders",
+                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    onclick: move |_| {
+                                        if (state.collapsed_folders)().is_empty() {
+                                            state.collapse_all_folders();
+                                        } else {
+                                            state.expand_all_folders();
+                                        }
+                                    },
+                                    ChevronsUpDownIcon { size: 13 }
                                 }
                                 button {
                                     r#type: "button",
@@ -293,15 +308,94 @@ pub fn LeftSidebar() -> Element {
                         }
                     }
                 }
-            // Bottom Obsidian-style Vault Switcher Footer
-            div { class: "h-9 shrink-0 border-t border-sidebar-border px-2 flex items-center justify-between",
+            // Bottom Obsidian-style Added Folders Dropdown Footer
+            div { class: "relative h-9 shrink-0 border-t border-sidebar-border px-2 flex items-center justify-between",
                 button {
                     r#type: "button",
-                    title: "Switch or Open Vault",
+                    title: "Manage added folders",
                     class: "flex items-center gap-1.5 px-1.5 py-1 rounded text-xs font-medium text-foreground/90 hover:bg-sidebar-accent max-w-44",
-                    onclick: move |_| state.open_vault_dialog(),
+                    onclick: move |_| vault_menu_open.set(!vault_menu_open()),
                     ChevronsUpDownIcon { size: 13, class: "text-muted-foreground" }
                     span { class: "truncate", "{vault_label}" }
+                }
+
+                if vault_menu_open() {
+                    div { class: "absolute bottom-10 left-2 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-2xl z-40 space-y-1 text-xs",
+                        div { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                            "Added Folders"
+                        }
+                        if known_vaults.is_empty() {
+                            div { class: "px-2 py-1.5 text-[11px] text-muted-foreground",
+                                "No folders added yet."
+                            }
+                        } else {
+                            div { class: "max-h-48 overflow-y-auto space-y-0.5",
+                                for entry in known_vaults {
+                                    {
+                                        let is_cur = vault.as_ref().is_some_and(|v| v.root_path == entry.root_path);
+                                        let open_p = entry.root_path.clone();
+                                        let rem_p = entry.root_path.clone();
+                                        let path_tip = entry.root_path.display().to_string();
+                                        rsx! {
+                                            div {
+                                                title: "{path_tip}",
+                                                class: if is_cur {
+                                                    "group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 bg-accent text-accent-foreground font-medium"
+                                                } else {
+                                                    "group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 hover:bg-accent/60 text-foreground/90"
+                                                },
+                                                button {
+                                                    r#type: "button",
+                                                    class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
+                                                    onclick: move |_| {
+                                                        vault_menu_open.set(false);
+                                                        state.open_vault_path(open_p.clone());
+                                                    },
+                                                    span { class: "w-3 text-[11px] text-primary shrink-0",
+                                                        if is_cur { "✓" } else { "" }
+                                                    }
+                                                    span { class: "truncate", "{entry.name}" }
+                                                }
+                                                if !is_cur {
+                                                    button {
+                                                        r#type: "button",
+                                                        title: "Remove from list",
+                                                        class: "opacity-0 group-hover:opacity-100 h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0",
+                                                        onclick: move |_| state.remove_known_vault(rem_p.clone()),
+                                                        "×"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "pt-1 border-t border-border/60 space-y-0.5",
+                            button {
+                                r#type: "button",
+                                class: "w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60 text-foreground",
+                                onclick: move |_| {
+                                    vault_menu_open.set(false);
+                                    let dir = WorkspaceState::default_workspace_dir();
+                                    let _ = std::fs::create_dir_all(&dir);
+                                    state.open_vault_path(dir);
+                                },
+                                FolderOpenIcon { size: 13, class: "text-muted-foreground" }
+                                "App Vault (data/vault)"
+                            }
+                            button {
+                                r#type: "button",
+                                class: "w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-accent/60 text-primary font-medium",
+                                onclick: move |_| {
+                                    vault_menu_open.set(false);
+                                    state.open_vault_dialog();
+                                },
+                                FolderOpenIcon { size: 13 }
+                                "Add Folder..."
+                            }
+                        }
+                    }
                 }
                 div { class: "flex items-center gap-0.5",
                     button {
@@ -362,6 +456,14 @@ pub fn LeftSidebar() -> Element {
                     "Open Vault..."
                 }
                 ContextMenuItem {
+                    onclick: move |_| {
+                        let dir = WorkspaceState::default_workspace_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        state.open_vault_path(dir);
+                    },
+                    "Switch to App Vault"
+                }
+                ContextMenuItem {
                     onclick: move |_| state.rebuild_database_index(),
                     "Refresh & Rebuild Index"
                 }
@@ -378,7 +480,6 @@ pub fn LeftSidebar() -> Element {
 #[component]
 fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
     let mut state = use_context::<WorkspaceState>();
-    let mut expanded = use_signal(|| true);
     let mut renaming = use_signal(|| false);
     let mut rename_draft = use_signal(String::new);
     let indent_px = depth * 12 + 8;
@@ -389,6 +490,8 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
             relative_path,
             children,
         } => {
+            let expanded = !state.is_folder_collapsed(&relative_path);
+            let toggle_path = relative_path.clone();
             let folder_note = relative_path.clone();
             let folder_del = relative_path.clone();
             rsx! {
@@ -399,9 +502,9 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         button {
                             r#type: "button",
                             class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
-                            onclick: move |_| expanded.set(!expanded()),
+                            onclick: move |_| state.toggle_folder_collapsed(toggle_path.clone()),
                             span { class: "text-[10px] text-muted-foreground w-3 text-center shrink-0",
-                                if expanded() { "▾" } else { "▸" }
+                                if expanded { "▾" } else { "▸" }
                             }
                             span { class: "truncate", "{name}" }
                         }
@@ -411,7 +514,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                                 title: "New note in folder",
                                 class: "h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground",
                                 onclick: move |_| {
-                                    expanded.set(true);
+                                    state.collapsed_folders.write().remove(&folder_note);
                                     state.create_untitled_note_in(Some(folder_note.clone()));
                                 },
                                 "+"
@@ -425,7 +528,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             }
                         }
                     }
-                    if expanded() {
+                    if expanded {
                         for child in children {
                             VaultTreeItem { node: child, depth: depth + 1 }
                         }

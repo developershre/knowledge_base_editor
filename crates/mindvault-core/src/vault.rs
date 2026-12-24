@@ -310,13 +310,17 @@ impl VaultManager {
         let kind = DocumentKind::from_path(&full_path).unwrap_or(DocumentKind::Text);
         match kind {
             DocumentKind::Pdf => {
-                let extracted = match pdf_extract::extract_text(&full_path) {
-                    Ok(text) if !text.trim().is_empty() => text,
-                    Ok(_) => {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    pdf_extract::extract_text(&full_path)
+                }));
+                let extracted = match res {
+                    Ok(Ok(text)) if !text.trim().is_empty() => text,
+                    Ok(Ok(_)) => {
                         "No extractable text found in this PDF (it may contain scanned images)."
                             .to_string()
                     }
-                    Err(err) => format!("Could not extract text from PDF: {err}"),
+                    Ok(Err(err)) => format!("Could not extract text from PDF: {err}"),
+                    Err(_) => "Could not extract text from this PDF (unsupported or encrypted PDF structure).".to_string(),
                 };
                 Ok(DocumentContent {
                     kind,
@@ -355,24 +359,43 @@ fn scan_dir_recursive(root: &Path, current: &Path) -> Result<Vec<VaultNode>, Cor
     let mut folders = Vec::new();
     let mut notes = Vec::new();
 
-    for entry in fs::read_dir(current)? {
-        let entry = entry?;
+    let Ok(entries) = fs::read_dir(current) else {
+        return Ok(Vec::new());
+    };
+
+    for entry in entries.flatten() {
         let path = entry.path();
         let file_name = entry.file_name();
         let name = file_name.to_string_lossy();
 
-        // Exclude .mindvault and hidden dot-entries
-        if name.starts_with('.') {
+        // Exclude .mindvault, hidden dot-entries, Windows system junctions, and heavy build/cache dirs
+        if name.starts_with('.')
+            || name.starts_with('$')
+            || matches!(
+                name.as_ref(),
+                "node_modules" | "target" | "__pycache__" | "AppData"
+            )
+        {
+            continue;
+        }
+        if entry
+            .file_type()
+            .map(|ft| ft.is_symlink())
+            .unwrap_or(false)
+        {
             continue;
         }
 
-        let rel_path = path
-            .strip_prefix(root)
-            .map_err(|_| CoreError::InvalidPath(path.display().to_string()))?
-            .to_path_buf();
+        let Ok(rel_path) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel_path = rel_path.to_path_buf();
 
         if path.is_dir() {
-            let children = scan_dir_recursive(root, &path)?;
+            // Skip unreadable system/junction folders instead of aborting the whole vault scan
+            let Ok(children) = scan_dir_recursive(root, &path) else {
+                continue;
+            };
             folders.push(VaultNode::Folder {
                 name: name.to_string(),
                 relative_path: rel_path,

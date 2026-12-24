@@ -16,6 +16,13 @@ use crate::{
     StorageError, TagCount, VaultStats,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultEntry {
+    pub id: String,
+    pub name: String,
+    pub root_path: PathBuf,
+}
+
 /// Local SQLite database handle stored in `<vault>/.mindvault/database.sqlite` or app config dir.
 #[derive(Clone)]
 pub struct VaultDatabase {
@@ -81,9 +88,19 @@ impl VaultDatabase {
             let rel_str = normalize_rel_path(rel_path);
             seen_paths.insert(rel_str.clone());
 
-            let content = match VaultManager::read_document(vault_root, rel_path) {
-                Ok(doc) => doc.text,
-                Err(_) => continue,
+            // Never run heavy PDF text extraction during bulk vault indexing;
+            // PDFs are extracted lazily only when the user opens them.
+            let content = if *kind == DocumentKind::Pdf {
+                name.clone()
+            } else {
+                let full_path = vault_root.join(rel_path);
+                let Ok(bytes) = std::fs::read(&full_path) else {
+                    continue;
+                };
+                if bytes.len() > 2 * 1024 * 1024 {
+                    continue;
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
             };
 
             if index_document_in_tx(&tx, name, &rel_str, *kind, &content)? {
@@ -125,6 +142,28 @@ impl VaultDatabase {
         let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
         let tx = conn.transaction()?;
         index_document_in_tx(&tx, &title, &rel_str, kind, content)?;
+        LinkRepository::resolve_all_in_tx(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove a single document from SQLite without scanning the vault.
+    pub fn delete_document(&self, rel_path: &Path) -> Result<(), StorageError> {
+        let rel_str = normalize_rel_path(rel_path);
+        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let tx = conn.transaction()?;
+        NoteRepository::delete_by_path_in_tx(&tx, &rel_str)?;
+        LinkRepository::resolve_all_in_tx(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove all documents under a folder prefix from SQLite without scanning the vault.
+    pub fn delete_folder_prefix(&self, folder_rel: &Path) -> Result<(), StorageError> {
+        let prefix = format!("{}/%", normalize_rel_path(folder_rel).trim_end_matches('/'));
+        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM notes WHERE file_path LIKE ?1", params![prefix])?;
         LinkRepository::resolve_all_in_tx(&tx)?;
         tx.commit()?;
         Ok(())
@@ -230,6 +269,31 @@ impl VaultDatabase {
                last_opened_at = datetime('now')",
             params![id, name, path_str],
         )?;
+        Ok(())
+    }
+
+    /// List all known vaults ordered by most recently opened.
+    pub fn list_vaults(&self) -> Result<Vec<VaultEntry>, StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, name, root_path FROM vaults ORDER BY last_opened_at DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let path_str: String = row.get(2)?;
+            Ok(VaultEntry {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                root_path: PathBuf::from(path_str),
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// Remove a folder from the known `vaults` list without deleting files on disk.
+    pub fn remove_vault(&self, root_path: &Path) -> Result<(), StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let path_str = root_path.to_string_lossy().replace('\\', "/");
+        conn.execute("DELETE FROM vaults WHERE root_path = ?1", params![path_str])?;
         Ok(())
     }
 

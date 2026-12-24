@@ -10,7 +10,7 @@ use ui::components::ui::button::{Button, ButtonVariant};
 use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
 use ui::components::ui::input::Input;
 use ui::components::ui::label::Label;
-use views::{open_settings_window, Home};
+use views::{open_settings_window, Home, WelcomeView};
 
 mod components;
 mod state;
@@ -227,13 +227,17 @@ fn App() -> Element {
                 }
             },
 
-            DesktopTitlebar {}
+            if (state.show_welcome_page)() {
+                WelcomeView {}
+            } else {
+                DesktopTitlebar {}
 
-            main { class: "flex-1 flex min-h-0 overflow-hidden",
-                Router::<Route> {}
+                main { class: "flex-1 flex min-h-0 overflow-hidden",
+                    Router::<Route> {}
+                }
+
+                StatusBar {}
             }
-
-            StatusBar {}
 
             // New Note Dialog
             Dialog {

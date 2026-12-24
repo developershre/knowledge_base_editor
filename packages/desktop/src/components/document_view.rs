@@ -1,15 +1,19 @@
 use dioxus::prelude::*;
-use mindvault_core::{parse_document_blocks, BlockKind, DocumentBlock, InlineSpan, YamlEntry};
+use mindvault_core::{parse_document_blocks, BlockKind, DocumentBlock, DocumentKind, InlineSpan, YamlEntry};
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
 
+use crate::components::PdfViewer;
 use crate::state::{EditorMode, WorkspaceState};
 
 /// Renders the active document in Hybrid (click-a-block-to-edit-raw), Source, or Split mode.
 #[component]
 pub fn DocumentView() -> Element {
     let mut state = use_context::<WorkspaceState>();
+    if (state.active_doc_kind)() == DocumentKind::Pdf {
+        return rsx! { PdfViewer {} };
+    }
     let mode = (state.editor_mode)();
     let editable = (state.active_doc_editable)();
     let content = (state.active_note_content)();

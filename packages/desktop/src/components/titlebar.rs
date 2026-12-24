@@ -88,6 +88,10 @@ pub fn DesktopTitlebar() -> Element {
                                         MenubarShortcut { "Ctrl+," }
                                     }
                                     MenubarItem {
+                                        onclick: move |_| state.show_welcome_page.set(true),
+                                        "Welcome Screen..."
+                                    }
+                                    MenubarItem {
                                         onclick: move |_| state.about_open.set(true),
                                         "About Orynthia"
                                     }
