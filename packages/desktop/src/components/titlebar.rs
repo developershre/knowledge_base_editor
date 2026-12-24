@@ -5,8 +5,8 @@ use ui::components::ui::menubar::{
     MenubarTrigger,
 };
 use ui::icons::{
-    CloseIcon, FolderIcon, MaximizeIcon, MindVaultLogo, MinimizeIcon, MoonIcon, NetworkIcon,
-    PanelLeftIcon, PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SunIcon, TagIcon,
+    CloseIcon, FolderIcon, MaximizeIcon, MinimizeIcon, MoonIcon, NetworkIcon, PanelLeftIcon,
+    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SunIcon, TagIcon,
 };
 
 use crate::state::{ActivePage, LeftPanel, WorkspaceState};
@@ -46,14 +46,26 @@ pub fn DesktopTitlebar() -> Element {
                             MenubarMenu {
                                 value: "app-menu",
                                 MenubarTrigger {
-                                    class: "h-7 w-7 p-0 rounded-lg inline-flex items-center justify-center text-primary hover:bg-sidebar-accent/70",
-                                    MindVaultLogo { size: 16 }
+                                    class: "h-7 w-7 p-0 rounded-lg inline-flex items-center justify-center hover:bg-sidebar-accent/70",
+                                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                                 }
                                 MenubarContent { class: "min-w-52",
                                     MenubarItem {
-                                        onclick: move |_| state.new_note_dialog_open.set(true),
+                                        onclick: move |_| {
+                                            state.create_untitled_note();
+                                        },
                                         "New Note"
                                         MenubarShortcut { "Ctrl+N" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| {
+                                            state.create_untitled_canvas();
+                                        },
+                                        "New Canvas"
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.active_page.set(ActivePage::Canvas),
+                                        "Open Canvas Studio"
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.new_folder_dialog_open.set(true),
@@ -77,7 +89,7 @@ pub fn DesktopTitlebar() -> Element {
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.about_open.set(true),
-                                        "About MindVault"
+                                        "About Orynthia"
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
@@ -134,7 +146,7 @@ pub fn DesktopTitlebar() -> Element {
                 }
             } else {
                 div { class: "h-full px-2.5 flex items-center gap-1.5",
-                    MindVaultLogo { size: 16, class: "text-primary" }
+                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                     button {
                         r#type: "button",
                         title: "Expand Left Sidebar",
@@ -145,27 +157,27 @@ pub fn DesktopTitlebar() -> Element {
                 }
             }
 
-            // Capsule Tab Strip + Draggable Window Area
-            div { class: "flex-1 h-full flex items-center min-w-0 pl-2 overflow-hidden",
-                div { class: "flex items-center gap-1.5 max-w-[72%] h-full overflow-x-auto overflow-y-hidden",
+            // Connected Obsidian-style Tab Strip + Draggable Window Area
+            div { class: "flex-1 h-full flex items-end min-w-0 pl-1.5",
+                div { class: "flex items-end gap-0.5 max-w-[72%] h-full pt-1.5",
                     for (idx, tab) in tabs.iter().enumerate() {
                         {
-                            let is_active = idx == active_idx && page == ActivePage::Workspace;
+                            let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas);
                             let label = tab.label().to_string();
                             rsx! {
                                 div {
                                     key: "{idx}-{label}",
                                     class: if is_active {
-                                        "group h-7 shrink-0 px-3 rounded-lg bg-background border border-border/80 shadow-xs flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer"
+                                        "group h-full min-w-44 max-w-60 shrink-0 px-3 rounded-t-lg bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
                                     } else {
-                                        "group h-7 shrink-0 px-3 rounded-lg hover:bg-accent/60 flex items-center gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
+                                        "group h-[calc(100%-2px)] min-w-36 max-w-52 shrink-0 px-3 rounded-t-lg hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
                                     },
                                     onclick: move |_| state.select_tab(idx),
-                                    span { class: "max-w-36 truncate", "{label}" }
+                                    span { class: "truncate", "{label}" }
                                     button {
                                         r#type: "button",
                                         title: "Close tab",
-                                        class: "h-4 w-4 rounded-full inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent",
+                                        class: "h-4 w-4 rounded inline-flex items-center justify-center opacity-55 hover:opacity-100 hover:bg-accent shrink-0",
                                         onclick: move |e: MouseEvent| {
                                             e.stop_propagation();
                                             state.close_tab(idx);
@@ -180,7 +192,7 @@ pub fn DesktopTitlebar() -> Element {
                     button {
                         r#type: "button",
                         title: "New tab",
-                        class: "h-7 w-7 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground shrink-0",
+                        class: "h-7 w-7 mb-0.5 ml-0.5 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
                         onclick: move |_| state.new_tab(),
                         PlusIcon { size: 14 }
                     }

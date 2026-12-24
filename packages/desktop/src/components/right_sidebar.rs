@@ -1,6 +1,10 @@
 use dioxus::prelude::*;
-use mindvault_core::{BlockKind, parse_document_blocks};
+use mindvault_core::{parse_document_blocks, BlockKind};
 use ui::components::ui::badge::{Badge, BadgeVariant};
+use ui::components::ui::context_menu::{
+    ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
+    ContextMenuTrigger,
+};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::icons::{LinkIcon, LinkOutIcon, ListTreeIcon, NetworkIcon, TagIcon};
 
@@ -33,8 +37,9 @@ pub fn RightSidebar() -> Element {
     };
 
     rsx! {
-        div { class: "relative flex shrink-0 min-h-0",
-            // Left-edge drag handle for resizing the right sidebar
+        ContextMenu {
+            ContextMenuTrigger { class: "relative flex shrink-0 min-h-0",
+                // Left-edge drag handle for resizing the right sidebar
             div {
                 title: "Drag to resize panel",
                 class: if resizing {
@@ -239,6 +244,31 @@ pub fn RightSidebar() -> Element {
                             }
                         }
                     }
+                }
+            }
+            }
+            ContextMenuContent { class: "min-w-44",
+                ContextMenuLabel { "Right Panel" }
+                ContextMenuItem {
+                    onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
+                    "Backlinks"
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
+                    "Outgoing Links"
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.right_panel.set(RightPanel::Properties),
+                    "Tags & Properties"
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.right_panel.set(RightPanel::Outline),
+                    "Document Outline"
+                }
+                ContextMenuSeparator {}
+                ContextMenuItem {
+                    onclick: move |_| state.right_sidebar_open.set(false),
+                    "Hide Panel"
                 }
             }
         }

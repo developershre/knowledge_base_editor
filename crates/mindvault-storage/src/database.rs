@@ -51,7 +51,12 @@ impl VaultDatabase {
 
     fn configure_and_migrate(conn: Connection) -> Result<Self, StorageError> {
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;",
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -16000;
+             PRAGMA busy_timeout = 5000;",
         )?;
         run_migrations(&conn)?;
         Ok(Self {
@@ -68,8 +73,9 @@ impl VaultDatabase {
         let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
         let tx = conn.transaction()?;
 
-        let mut seen_paths = HashSet::new();
+        let mut seen_paths = HashSet::with_capacity(docs.len());
         let mut indexed_count = 0usize;
+        let mut any_changed = false;
 
         for (name, rel_path, kind) in &docs {
             let rel_str = normalize_rel_path(rel_path);
@@ -80,12 +86,14 @@ impl VaultDatabase {
                 Err(_) => continue,
             };
 
-            index_document_in_tx(&tx, name, &rel_str, *kind, &content)?;
+            if index_document_in_tx(&tx, name, &rel_str, *kind, &content)? {
+                any_changed = true;
+            }
             indexed_count += 1;
         }
 
         let existing_paths: Vec<String> = {
-            let mut stmt = tx.prepare("SELECT file_path FROM notes")?;
+            let mut stmt = tx.prepare_cached("SELECT file_path FROM notes")?;
             let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
@@ -93,10 +101,13 @@ impl VaultDatabase {
         for old_path in existing_paths {
             if !seen_paths.contains(&old_path) {
                 NoteRepository::delete_by_path_in_tx(&tx, &old_path)?;
+                any_changed = true;
             }
         }
 
-        LinkRepository::resolve_all_in_tx(&tx)?;
+        if any_changed {
+            LinkRepository::resolve_all_in_tx(&tx)?;
+        }
         tx.commit()?;
         Ok(indexed_count)
     }
@@ -182,6 +193,18 @@ impl VaultDatabase {
         NoteRepository::recent_notes(&conn, limit)
     }
 
+    /// Remove a note from `recent_notes` by relative path.
+    pub fn remove_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        let norm = normalize_rel_path(rel_path);
+        conn.execute(
+            "DELETE FROM recent_notes
+             WHERE note_id IN (SELECT id FROM notes WHERE file_path = ?1)",
+            params![norm],
+        )?;
+        Ok(())
+    }
+
     /// Read a persisted setting from SQLite.
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
@@ -210,6 +233,13 @@ impl VaultDatabase {
         Ok(())
     }
 
+    /// Optimize SQLite query planner statistics and compact the database file.
+    pub fn optimize(&self) -> Result<(), StorageError> {
+        let conn = self.conn.lock().expect("SQLite mutex poisoned");
+        conn.execute_batch("PRAGMA optimize; VACUUM;")?;
+        Ok(())
+    }
+
     /// Return aggregate SQLite index statistics.
     pub fn stats(&self) -> Result<VaultStats, StorageError> {
         let conn = self.conn.lock().expect("SQLite mutex poisoned");
@@ -233,8 +263,12 @@ fn index_document_in_tx(
     rel_path: &str,
     kind: DocumentKind,
     content: &str,
-) -> Result<(), StorageError> {
+) -> Result<bool, StorageError> {
     let hash = compute_hash(content);
+    if NoteRepository::is_hash_unchanged_in_tx(tx, rel_path, &hash)? {
+        return Ok(false);
+    }
+
     let note_id = NoteRepository::upsert_in_tx(tx, title, rel_path, kind, &hash, content)?;
 
     let blocks = parse_document_blocks(kind, content);
@@ -273,7 +307,7 @@ fn index_document_in_tx(
     NoteRepository::replace_aliases_in_tx(tx, &note_id, &extracted_aliases)?;
     LinkRepository::replace_outgoing_in_tx(tx, &note_id, &extracted_links)?;
 
-    Ok(())
+    Ok(true)
 }
 
 fn collect_yaml_list_or_csv(

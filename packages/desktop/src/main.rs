@@ -4,12 +4,12 @@ use dioxus::prelude::*;
 use components::{DesktopTitlebar, StatusBar};
 use state::{
     LeftPanel, MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH, SettingsEvent, WorkspaceState,
+    open_app_settings_db,
 };
 use ui::components::ui::button::{Button, ButtonVariant};
 use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
 use ui::components::ui::input::Input;
 use ui::components::ui::label::Label;
-use ui::icons::MindVaultLogo;
 use views::{Home, open_settings_window};
 
 mod components;
@@ -24,16 +24,46 @@ enum Route {
 }
 
 pub(crate) const MAIN_CSS: Asset = asset!("/assets/main.css");
+pub(crate) const APP_LOGO: Asset = asset!("/assets/logo.png");
+
+pub(crate) fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
+    let img = image::load_from_memory(include_bytes!("../assets/logo.png"))
+        .ok()?
+        .into_rgba8();
+    let (width, height) = img.dimensions();
+    dioxus::desktop::tao::window::Icon::from_rgba(img.into_raw(), width, height).ok()
+}
+
+pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
+    if hw_accel {
+        "--enable-gpu-rasterization --ignore-gpu-blocklist"
+    } else {
+        "--disable-gpu --disable-gpu-compositing"
+    }
+}
 
 fn main() {
+    let hw_accel = open_app_settings_db()
+        .and_then(|db| db.get_setting("hardware_acceleration").ok().flatten())
+        .map(|v| v != "false")
+        .unwrap_or(true);
+
     let window = WindowBuilder::new()
-        .with_title("MindVault")
+        .with_title("Orynthia")
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(1280.0, 800.0));
 
-    dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(window).with_menu(None))
-        .launch(App);
+    let mut cfg = Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_windows_browser_args(windows_gpu_args(hw_accel));
+
+    if let Some(icon) = load_app_icon() {
+        cfg = cfg.with_icon(icon);
+    }
+
+    dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
 
 #[component]
@@ -49,7 +79,42 @@ fn App() -> Element {
                     SettingsEvent::LeftSidebar(open) => listener_state.left_sidebar_open.set(open),
                     SettingsEvent::RightSidebar(open) => listener_state.right_sidebar_open.set(open),
                     SettingsEvent::EditorMode(mode) => listener_state.editor_mode.set(mode),
+                    SettingsEvent::EditorFontSize(size) => {
+                        listener_state.editor_font_size.set(size);
+                        listener_state.save_app_setting("editor_font_size", &size.to_string());
+                    }
+                    SettingsEvent::EditorLineWidth(w) => {
+                        listener_state.editor_line_width.set(w);
+                        listener_state.save_app_setting("editor_line_width", &w.to_string());
+                    }
+                    SettingsEvent::SearchLimit(limit) => {
+                        listener_state.search_limit.set(limit);
+                        listener_state.save_app_setting("search_limit", &limit.to_string());
+                    }
+                    SettingsEvent::ShowInlineHint(show) => {
+                        listener_state.show_inline_hint.set(show);
+                        listener_state.save_app_setting(
+                            "show_inline_hint",
+                            if show { "true" } else { "false" },
+                        );
+                    }
+                    SettingsEvent::AutoReopenVault(reopen) => {
+                        listener_state.auto_reopen_vault.set(reopen);
+                        listener_state.save_app_setting(
+                            "auto_reopen_vault",
+                            if reopen { "true" } else { "false" },
+                        );
+                    }
+                    SettingsEvent::HardwareAcceleration(enabled) => {
+                        listener_state.hardware_acceleration.set(enabled);
+                        listener_state.save_app_setting(
+                            "hardware_acceleration",
+                            if enabled { "true" } else { "false" },
+                        );
+                        listener_state.notify("Restart Orynthia to apply GPU rendering change");
+                    }
                     SettingsEvent::RebuildIndex => listener_state.rebuild_database_index(),
+                    SettingsEvent::OptimizeDb => listener_state.optimize_databases(),
                 }
             }
         });
@@ -64,9 +129,11 @@ fn App() -> Element {
     let about_open = (state.about_open)();
     let new_note_open = (state.new_note_dialog_open)();
     let new_folder_open = (state.new_folder_dialog_open)();
+    let new_canvas_open = (state.new_canvas_dialog_open)();
 
     let mut note_title_input = use_signal(String::new);
     let mut folder_name_input = use_signal(String::new);
+    let mut canvas_title_input = use_signal(String::new);
 
     rsx! {
         // Global app resources
@@ -77,12 +144,17 @@ fn App() -> Element {
             tabindex: 0,
             class: {
                 let theme_cls = if dark { "dark " } else { "" };
+                let gpu_cls = if (state.hardware_acceleration)() {
+                    "gpu-accelerated "
+                } else {
+                    "software-render "
+                };
                 let resize_cls = if (state.resizing_left_sidebar)() || (state.resizing_right_sidebar)() {
                     " select-none cursor-col-resize"
                 } else {
                     ""
                 };
-                format!("{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none{resize_cls}")
+                format!("{theme_cls}{gpu_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none{resize_cls}")
             },
             onmousemove: move |e: MouseEvent| {
                 if (state.resizing_left_sidebar)() {
@@ -138,7 +210,7 @@ fn App() -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") => {
                         e.prevent_default();
-                        state.new_note_dialog_open.set(true);
+                        state.create_untitled_note();
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
                         e.prevent_default();
@@ -273,15 +345,71 @@ fn App() -> Element {
                 }
             }
 
-            // About MindVault Dialog
+            // New Canvas Dialog
+            Dialog {
+                open: new_canvas_open,
+                on_open_change: move |open: bool| {
+                    if !open {
+                        canvas_title_input.set(String::new());
+                    }
+                    state.new_canvas_dialog_open.set(open);
+                },
+                DialogContent {
+                    div { class: "flex flex-col space-y-1.5",
+                        DialogTitle { "New Vector Canvas" }
+                        DialogDescription {
+                            "Enter a name for the new .canvas diagram."
+                        }
+                    }
+                    div { class: "space-y-2 py-2",
+                        Label { "Canvas Name" }
+                        Input {
+                            value: canvas_title_input(),
+                            placeholder: "e.g. Architecture Map",
+                            on_value_change: move |val| canvas_title_input.set(val),
+                            onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter {
+                                    let title = canvas_title_input();
+                                    if state.create_new_canvas(title) {
+                                        canvas_title_input.set(String::new());
+                                        state.new_canvas_dialog_open.set(false);
+                                    }
+                                }
+                            },
+                        }
+                    }
+                    div { class: "flex justify-end gap-2 mt-2",
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            onclick: move |_| {
+                                canvas_title_input.set(String::new());
+                                state.new_canvas_dialog_open.set(false);
+                            },
+                            "Cancel"
+                        }
+                        Button {
+                            onclick: move |_| {
+                                let title = canvas_title_input();
+                                if state.create_new_canvas(title) {
+                                    canvas_title_input.set(String::new());
+                                    state.new_canvas_dialog_open.set(false);
+                                }
+                            },
+                            "Create Canvas"
+                        }
+                    }
+                }
+            }
+
+            // About Orynthia Dialog
             Dialog {
                 open: about_open,
                 on_open_change: move |open| state.about_open.set(open),
                 DialogContent {
                     div { class: "flex flex-col space-y-1.5 text-center sm:text-left",
                         DialogTitle { class: "flex items-center gap-2",
-                            MindVaultLogo { size: 20, class: "text-primary" }
-                            "MindVault"
+                            img { src: APP_LOGO, alt: "Orynthia", class: "h-5 w-5 rounded" }
+                            "Orynthia"
                         }
                         DialogDescription {
                             "Local-first Markdown knowledge management built with Rust, Dioxus 0.7, Tailwind CSS, and shadcn components."

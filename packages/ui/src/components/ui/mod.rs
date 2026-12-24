@@ -11,6 +11,7 @@ pub mod class_merge;
 pub mod class_merge_table;
 pub mod collapsible;
 pub mod command;
+pub mod context_menu;
 pub mod default_attribute;
 pub mod density;
 pub mod dialog;

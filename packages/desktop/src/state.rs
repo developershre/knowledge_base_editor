@@ -21,7 +21,14 @@ pub enum SettingsEvent {
     LeftSidebar(bool),
     RightSidebar(bool),
     EditorMode(EditorMode),
+    EditorFontSize(u32),
+    EditorLineWidth(u32),
+    SearchLimit(usize),
+    ShowInlineHint(bool),
+    AutoReopenVault(bool),
+    HardwareAcceleration(bool),
     RebuildIndex,
+    OptimizeDb,
 }
 
 /// Active top-level page in MindVault.
@@ -30,6 +37,7 @@ pub enum ActivePage {
     #[default]
     Workspace,
     Graph,
+    Canvas,
 }
 
 /// Editor presentation mode for the central workspace.
@@ -93,6 +101,12 @@ pub struct WorkspaceState {
     pub right_panel: Signal<RightPanel>,
     pub active_page: Signal<ActivePage>,
     pub editor_mode: Signal<EditorMode>,
+    pub editor_font_size: Signal<u32>,
+    pub editor_line_width: Signal<u32>,
+    pub search_limit: Signal<usize>,
+    pub show_inline_hint: Signal<bool>,
+    pub auto_reopen_vault: Signal<bool>,
+    pub hardware_acceleration: Signal<bool>,
     pub status_message: Signal<Option<String>>,
     pub about_open: Signal<bool>,
     pub settings_tx: Signal<Option<tokio::sync::mpsc::UnboundedSender<SettingsEvent>>>,
@@ -111,6 +125,7 @@ pub struct WorkspaceState {
     pub search_query: Signal<String>,
     pub new_note_dialog_open: Signal<bool>,
     pub new_folder_dialog_open: Signal<bool>,
+    pub new_canvas_dialog_open: Signal<bool>,
 
     // Indexed metadata for active document & vault
     pub backlinks: Signal<Vec<BacklinkRecord>>,
@@ -151,11 +166,47 @@ impl WorkspaceState {
             .and_then(|v| v.parse::<f64>().ok())
             .map(|w| w.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH))
             .unwrap_or(DEFAULT_RIGHT_SIDEBAR_WIDTH);
-        let last_vault = app_db
+        let initial_font_size = app_db
             .as_ref()
-            .and_then(|d| d.get_setting("last_vault_path").ok().flatten())
-            .map(PathBuf::from)
-            .filter(|p| p.is_dir());
+            .and_then(|d| d.get_setting("editor_font_size").ok().flatten())
+            .and_then(|v| v.parse::<u32>().ok())
+            .map(|s| s.clamp(12, 22))
+            .unwrap_or(14);
+        let initial_line_width = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("editor_line_width").ok().flatten())
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(672);
+        let initial_search_limit = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("search_limit").ok().flatten())
+            .and_then(|v| v.parse::<usize>().ok())
+            .map(|l| l.clamp(10, 250))
+            .unwrap_or(50);
+        let initial_inline_hint = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("show_inline_hint").ok().flatten())
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        let initial_auto_reopen = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("auto_reopen_vault").ok().flatten())
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        let initial_hw_accel = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("hardware_acceleration").ok().flatten())
+            .map(|v| v != "false")
+            .unwrap_or(true);
+        let last_vault = if initial_auto_reopen {
+            app_db
+                .as_ref()
+                .and_then(|d| d.get_setting("last_vault_path").ok().flatten())
+                .map(PathBuf::from)
+                .filter(|p| p.is_dir())
+        } else {
+            None
+        };
 
         let mut state = Self {
             dark_mode: use_signal(|| initial_dark),
@@ -169,6 +220,12 @@ impl WorkspaceState {
             right_panel: use_signal(RightPanel::default),
             active_page: use_signal(ActivePage::default),
             editor_mode: use_signal(EditorMode::default),
+            editor_font_size: use_signal(|| initial_font_size),
+            editor_line_width: use_signal(|| initial_line_width),
+            search_limit: use_signal(|| initial_search_limit),
+            show_inline_hint: use_signal(|| initial_inline_hint),
+            auto_reopen_vault: use_signal(|| initial_auto_reopen),
+            hardware_acceleration: use_signal(|| initial_hw_accel),
             status_message: use_signal(|| None),
             about_open: use_signal(|| false),
             settings_tx: use_signal(|| None),
@@ -185,6 +242,7 @@ impl WorkspaceState {
             search_query: use_signal(String::new),
             new_note_dialog_open: use_signal(|| false),
             new_folder_dialog_open: use_signal(|| false),
+            new_canvas_dialog_open: use_signal(|| false),
             backlinks: use_signal(Vec::new),
             outgoing_links: use_signal(Vec::new),
             active_tags: use_signal(Vec::new),
@@ -226,7 +284,7 @@ impl WorkspaceState {
     /// Open a native folder picker and load the selected directory as a MindVault vault.
     pub fn open_vault_dialog(&mut self) {
         if let Some(folder) = rfd::FileDialog::new()
-            .set_title("Open MindVault Folder")
+            .set_title("Open Orynthia Vault")
             .pick_folder()
         {
             self.open_vault_path(folder);
@@ -358,12 +416,28 @@ impl WorkspaceState {
         }
     }
 
-    /// Query SQLite FTS5 for full-text search hits.
+    /// Optimize and compact both the app SQLite DB and active vault SQLite DB.
+    pub fn optimize_databases(&mut self) {
+        if let Some(app) = (self.app_db)() {
+            let _ = app.optimize();
+        }
+        if let Some(vault_db) = (self.db)() {
+            let _ = vault_db.optimize();
+        }
+        self.notify("SQLite databases optimized & compacted");
+    }
+
+    /// Query SQLite FTS5 for full-text search hits across the entire vault.
     pub fn search_vault(&self, query: &str) -> Vec<SearchHit> {
+        if query.trim().is_empty() {
+            return Vec::new();
+        }
         let Some(database) = (self.db)() else {
             return Vec::new();
         };
-        database.search(query, 50).unwrap_or_default()
+        database
+            .search(query, (self.search_limit)())
+            .unwrap_or_default()
     }
 
     /// Open a new empty tab.
@@ -470,7 +544,11 @@ impl WorkspaceState {
                 self.active_doc_editable.set(doc.editable);
                 self.editing_block_id.set(None);
                 self.is_dirty.set(false);
-                self.active_page.set(ActivePage::Workspace);
+                if doc.kind == DocumentKind::Canvas {
+                    self.active_page.set(ActivePage::Canvas);
+                } else {
+                    self.active_page.set(ActivePage::Workspace);
+                }
                 self.refresh_active_metadata();
                 self.notify(format!("Opened {label}"));
             }
@@ -578,6 +656,299 @@ impl WorkspaceState {
         }
     }
 
+    /// Create a new `.canvas` vector document in the current vault, index it, and open it.
+    pub fn create_new_canvas(&mut self, title: String) -> bool {
+        if (self.vault)().is_none() {
+            self.open_vault_dialog();
+            if (self.vault)().is_none() {
+                return false;
+            }
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        match VaultManager::create_canvas(&info.root_path, None, &title) {
+            Ok(rel_path) => {
+                if let Some(database) = (self.db)() {
+                    if let Ok(content) = VaultManager::read_note(&info.root_path, &rel_path) {
+                        let _ = database.index_document(&rel_path, DocumentKind::Canvas, &content);
+                    }
+                }
+                self.refresh_tree();
+                self.open_note(rel_path);
+                true
+            }
+            Err(err) => {
+                self.notify(format!("Could not create canvas: {err}"));
+                false
+            }
+        }
+    }
+
+    /// Immediately create an untitled Markdown note (`Untitled.md`, `Untitled 1.md`, ...) and open it.
+    pub fn create_untitled_note(&mut self) -> bool {
+        self.create_untitled_note_in(None)
+    }
+
+    /// Immediately create an untitled Markdown note inside an optional relative folder.
+    pub fn create_untitled_note_in(&mut self, dir: Option<PathBuf>) -> bool {
+        if (self.vault)().is_none() {
+            self.open_vault_dialog();
+            if (self.vault)().is_none() {
+                return false;
+            }
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let base_dir = match dir.as_deref() {
+            Some(d) if !d.as_os_str().is_empty() => info.root_path.join(d),
+            _ => info.root_path.clone(),
+        };
+        let mut idx = 0usize;
+        let title = loop {
+            let candidate = if idx == 0 {
+                "Untitled".to_string()
+            } else {
+                format!("Untitled {idx}")
+            };
+            if !base_dir.join(format!("{candidate}.md")).exists() {
+                break candidate;
+            }
+            idx += 1;
+        };
+        self.left_sidebar_open.set(true);
+        self.left_panel.set(LeftPanel::Explorer);
+        match VaultManager::create_note(&info.root_path, dir.as_deref(), &title) {
+            Ok(rel_path) => {
+                if let Some(database) = (self.db)() {
+                    if let Ok(content) = VaultManager::read_note(&info.root_path, &rel_path) {
+                        let _ = database.index_document(&rel_path, DocumentKind::Markdown, &content);
+                    }
+                }
+                self.refresh_tree();
+                self.open_note(rel_path);
+                true
+            }
+            Err(err) => {
+                self.notify(format!("Could not create note: {err}"));
+                false
+            }
+        }
+    }
+
+    /// Immediately create a blank untitled `.canvas` file (`Untitled.canvas`, ...) and open it.
+    pub fn create_untitled_canvas(&mut self) -> bool {
+        self.create_untitled_canvas_in(None)
+    }
+
+    /// Immediately create a blank untitled `.canvas` file inside an optional relative folder.
+    pub fn create_untitled_canvas_in(&mut self, dir: Option<PathBuf>) -> bool {
+        if (self.vault)().is_none() {
+            self.open_vault_dialog();
+            if (self.vault)().is_none() {
+                return false;
+            }
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let base_dir = match dir.as_deref() {
+            Some(d) if !d.as_os_str().is_empty() => info.root_path.join(d),
+            _ => info.root_path.clone(),
+        };
+        let mut idx = 0usize;
+        let title = loop {
+            let candidate = if idx == 0 {
+                "Untitled".to_string()
+            } else {
+                format!("Untitled {idx}")
+            };
+            if !base_dir.join(format!("{candidate}.canvas")).exists() {
+                break candidate;
+            }
+            idx += 1;
+        };
+        self.left_sidebar_open.set(true);
+        self.left_panel.set(LeftPanel::Explorer);
+        match VaultManager::create_canvas(&info.root_path, dir.as_deref(), &title) {
+            Ok(rel_path) => {
+                if let Some(database) = (self.db)() {
+                    if let Ok(content) = VaultManager::read_note(&info.root_path, &rel_path) {
+                        let _ = database.index_document(&rel_path, DocumentKind::Canvas, &content);
+                    }
+                }
+                self.refresh_tree();
+                self.open_note(rel_path);
+                true
+            }
+            Err(err) => {
+                self.notify(format!("Could not create canvas: {err}"));
+                false
+            }
+        }
+    }
+
+    /// Remove a file from the Recent notes list in SQLite.
+    pub fn remove_recent_note(&mut self, rel_path: PathBuf) {
+        if let Some(database) = (self.db)() {
+            if database.remove_recent_note(&rel_path).is_ok() {
+                if let Ok(list) = database.recent_notes(8) {
+                    self.recent_notes.set(list);
+                }
+            }
+        }
+    }
+
+    /// Rename any document by relative path, updating open tabs, SQLite, and the explorer tree.
+    pub fn rename_document_at(&mut self, old_rel: PathBuf, new_title: String) -> bool {
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        match VaultManager::rename_document(&info.root_path, &old_rel, &new_title) {
+            Ok(new_rel) => {
+                if new_rel != old_rel {
+                    let display_title = new_rel
+                        .file_stem()
+                        .or_else(|| new_rel.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Untitled")
+                        .to_string();
+
+                    if (self.active_note_path)().as_ref() == Some(&old_rel) {
+                        self.active_note_path.set(Some(new_rel.clone()));
+                    }
+
+                    let mut tabs = (self.open_tabs)();
+                    for tab in &mut tabs {
+                        if let TabItem::Document { title, rel_path } = tab {
+                            if *rel_path == old_rel {
+                                *title = display_title.clone();
+                                *rel_path = new_rel.clone();
+                            }
+                        }
+                    }
+                    self.open_tabs.set(tabs);
+
+                    if let Some(database) = (self.db)() {
+                        let _ = database.rebuild_index(&info.root_path);
+                    }
+                    self.refresh_tree();
+                    self.refresh_active_metadata();
+                }
+                true
+            }
+            Err(err) => {
+                self.notify(format!("Rename failed: {err}"));
+                false
+            }
+        }
+    }
+
+    /// Delete a document from disk, close any matching tabs, refresh tree, and update SQLite.
+    pub fn delete_document(&mut self, rel_path: PathBuf) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        if let Err(err) = VaultManager::delete_document(&info.root_path, &rel_path) {
+            self.notify(format!("Delete failed: {err}"));
+            return;
+        }
+        let mut tabs = (self.open_tabs)();
+        tabs.retain(|t| !matches!(t, TabItem::Document { rel_path: p, .. } if p == &rel_path));
+        if tabs.is_empty() {
+            tabs.push(TabItem::NewTab);
+        }
+        self.open_tabs.set(tabs);
+        let next_idx = (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
+        if (self.active_note_path)().as_ref() == Some(&rel_path) {
+            self.select_tab(next_idx);
+        }
+        if let Some(database) = (self.db)() {
+            let _ = database.rebuild_index(&info.root_path);
+        }
+        self.refresh_tree();
+        self.refresh_active_metadata();
+        self.notify(format!("Deleted {}", rel_path.display()));
+    }
+
+    /// Delete a folder and its contents from disk, close affected tabs, and refresh tree.
+    pub fn delete_folder(&mut self, rel_path: PathBuf) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        if let Err(err) = VaultManager::delete_folder(&info.root_path, &rel_path) {
+            self.notify(format!("Delete folder failed: {err}"));
+            return;
+        }
+        let mut tabs = (self.open_tabs)();
+        tabs.retain(|t| !matches!(t, TabItem::Document { rel_path: p, .. } if p.starts_with(&rel_path)));
+        if tabs.is_empty() {
+            tabs.push(TabItem::NewTab);
+        }
+        self.open_tabs.set(tabs);
+        let next_idx = (self.active_tab_index)().min((self.open_tabs)().len().saturating_sub(1));
+        if let Some(active) = (self.active_note_path)() {
+            if active.starts_with(&rel_path) {
+                self.select_tab(next_idx);
+            }
+        }
+        if let Some(database) = (self.db)() {
+            let _ = database.rebuild_index(&info.root_path);
+        }
+        self.refresh_tree();
+        self.refresh_active_metadata();
+        self.notify(format!("Deleted folder {}", rel_path.display()));
+    }
+
+    /// Rename the active document on disk, update tabs, and refresh the left explorer tree.
+    /// Set `reindex_db = true` on commit (Enter/blur) to sync SQLite without slowing down live typing.
+    pub fn rename_active_document(&mut self, new_title: String, reindex_db: bool) -> bool {
+        let (Some(info), Some(old_rel)) = ((self.vault)(), (self.active_note_path)()) else {
+            return false;
+        };
+        match VaultManager::rename_document(&info.root_path, &old_rel, &new_title) {
+            Ok(new_rel) => {
+                if new_rel != old_rel {
+                    let display_title = new_rel
+                        .file_stem()
+                        .or_else(|| new_rel.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Untitled")
+                        .to_string();
+
+                    self.active_note_path.set(Some(new_rel.clone()));
+
+                    let mut tabs = (self.open_tabs)();
+                    for tab in &mut tabs {
+                        if let TabItem::Document { title, rel_path } = tab {
+                            if *rel_path == old_rel {
+                                *title = display_title.clone();
+                                *rel_path = new_rel.clone();
+                            }
+                        }
+                    }
+                    self.open_tabs.set(tabs);
+                    self.refresh_tree();
+                }
+
+                if reindex_db {
+                    if let Some(database) = (self.db)() {
+                        let _ = database.rebuild_index(&info.root_path);
+                    }
+                    self.refresh_active_metadata();
+                }
+                true
+            }
+            Err(err) => {
+                if reindex_db {
+                    self.notify(format!("Rename failed: {err}"));
+                }
+                false
+            }
+        }
+    }
+
     /// Create a new folder in the current vault.
     pub fn create_new_folder(&mut self, name: String) -> bool {
         if (self.vault)().is_none() {
@@ -603,7 +974,7 @@ impl WorkspaceState {
     }
 }
 
-fn open_app_settings_db() -> Option<VaultDatabase> {
+pub fn open_app_settings_db() -> Option<VaultDatabase> {
     let manifest_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")

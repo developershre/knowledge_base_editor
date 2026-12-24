@@ -9,6 +9,7 @@ pub fn StatusBar() -> Element {
     let page_label = match (state.active_page)() {
         ActivePage::Workspace => "Workspace",
         ActivePage::Graph => "Graph",
+        ActivePage::Canvas => "Canvas Studio",
     };
     let theme_label = if (state.dark_mode)() { "Dark" } else { "Light" };
     let content = (state.active_note_content)();
@@ -27,7 +28,7 @@ pub fn StatusBar() -> Element {
     rsx! {
         footer { class: "h-6 shrink-0 border-t border-border/60 bg-background px-3 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
             div { class: "flex items-center gap-3",
-                span { class: "font-medium text-foreground/80", "MindVault · {page_label}" }
+                span { class: "font-medium text-foreground/80", "Orynthia · {page_label}" }
                 if let Some(msg) = (state.status_message)() {
                     span { class: "text-primary", "{msg}" }
                 }

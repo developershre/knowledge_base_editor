@@ -14,11 +14,23 @@ use crate::state::{EditorMode, WorkspaceState};
 pub fn DocumentView() -> Element {
     let mut state = use_context::<WorkspaceState>();
     let mode = (state.editor_mode)();
-    let kind = (state.active_doc_kind)();
     let editable = (state.active_doc_editable)();
     let content = (state.active_note_content)();
+    let font_size = (state.editor_font_size)();
+    let line_width = (state.editor_line_width)();
+    let show_hint = (state.show_inline_hint)();
+    let width_style = if line_width == 0 {
+        "max-width: 100%;".to_string()
+    } else {
+        format!("max-width: {line_width}px;")
+    };
 
-    let blocks = parse_document_blocks(kind, &content);
+    let blocks_memo = use_memo(move || {
+        let k = (state.active_doc_kind)();
+        let c = (state.active_note_content)();
+        parse_document_blocks(k, &c)
+    });
+    let blocks = blocks_memo();
 
     rsx! {
         div { class: "flex-1 flex min-h-0 overflow-hidden",
@@ -32,7 +44,8 @@ pub fn DocumentView() -> Element {
                     textarea {
                         value: "{content}",
                         placeholder: "Start writing...",
-                        class: "flex-1 w-full h-full resize-none bg-background text-foreground p-6 font-mono text-sm leading-relaxed focus:outline-none",
+                        style: "font-size: {font_size}px;",
+                        class: "flex-1 w-full h-full resize-none bg-background text-foreground p-6 font-mono leading-relaxed focus:outline-none",
                         oninput: move |e| {
                             state.active_note_content.set(e.value());
                             state.is_dirty.set(true);
@@ -49,14 +62,16 @@ pub fn DocumentView() -> Element {
                     } else {
                         "flex-1 h-full min-h-0"
                     },
-                    ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden",
-                        div { class: "px-8 py-6 max-w-2xl mx-auto space-y-2.5",
+                    ScrollAreaViewport { class: "gpu-layer h-full w-full overflow-y-auto overflow-x-hidden",
+                        div {
+                            style: "{width_style} font-size: {font_size}px;",
+                            class: "px-8 py-6 mx-auto space-y-2.5",
                             if !editable {
                                 div { class: "mb-3 flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
                                     span { "PDF document converted to text preview (read-only)." }
                                     Badge { variant: BadgeVariant::Outline, class: "text-[10px]", "PDF" }
                                 }
-                            } else if mode == EditorMode::Hybrid {
+                            } else if mode == EditorMode::Hybrid && show_hint {
                                 div { class: "mb-2 text-[11px] text-muted-foreground/75 select-none",
                                     "Click any block to edit its raw format, then click Done (or press Ctrl+Enter) to return to preview."
                                 }
@@ -202,9 +217,9 @@ fn BlockItem(block: DocumentBlock, editable: bool) -> Element {
     rsx! {
         div {
             class: if editable {
-                "group relative rounded-lg px-2.5 py-1.5 -mx-2.5 hover:bg-accent/35 transition-colors cursor-text"
+                "doc-block group relative rounded-lg px-2.5 py-1.5 -mx-2.5 hover:bg-accent/35 transition-colors cursor-text"
             } else {
-                "rounded-lg px-2.5 py-1.5 -mx-2.5"
+                "doc-block rounded-lg px-2.5 py-1.5 -mx-2.5"
             },
             onclick: move |_| {
                 if editable {

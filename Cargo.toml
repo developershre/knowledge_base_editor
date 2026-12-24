@@ -15,3 +15,13 @@ dioxus = { version = "0.7.1" }
 # workspace
 ui = { path = "packages/ui" }
 
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+

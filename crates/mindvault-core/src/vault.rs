@@ -14,6 +14,7 @@ pub enum DocumentKind {
     Yaml,
     Text,
     Pdf,
+    Canvas,
 }
 
 impl DocumentKind {
@@ -25,6 +26,7 @@ impl DocumentKind {
             "yaml" | "yml" => Some(Self::Yaml),
             "txt" | "log" | "csv" | "toml" | "json" => Some(Self::Text),
             "pdf" => Some(Self::Pdf),
+            "canvas" => Some(Self::Canvas),
             _ => None,
         }
     }
@@ -36,6 +38,7 @@ impl DocumentKind {
             Self::Yaml => "YAML",
             Self::Text => "TXT",
             Self::Pdf => "PDF",
+            Self::Canvas => "CANVAS",
         }
     }
 
@@ -160,6 +163,129 @@ impl VaultManager {
         Ok(rel_path)
     }
 
+    /// Create a new `.canvas` vector document inside `root` and return its relative path.
+    pub fn create_canvas(
+        root: &Path,
+        relative_dir: Option<&Path>,
+        title: &str,
+    ) -> Result<PathBuf, CoreError> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::InvalidPath("Canvas name cannot be empty".into()));
+        }
+
+        let sanitized = sanitize_name(trimmed);
+        if sanitized.is_empty() {
+            return Err(CoreError::InvalidPath("Canvas name has no valid characters".into()));
+        }
+
+        let file_name = if sanitized.to_lowercase().ends_with(".canvas") {
+            sanitized
+        } else {
+            format!("{sanitized}.canvas")
+        };
+
+        let rel_path = match relative_dir {
+            Some(dir) if !dir.as_os_str().is_empty() => {
+                validate_relative_path(dir)?;
+                dir.join(&file_name)
+            }
+            _ => PathBuf::from(&file_name),
+        };
+
+        let full_path = root.join(&rel_path);
+        if full_path.exists() {
+            return Err(CoreError::NoteAlreadyExists(rel_path));
+        }
+
+        if let Some(parent) = full_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        let doc = crate::CanvasDocument::default();
+        fs::write(&full_path, doc.to_json())?;
+        Ok(rel_path)
+    }
+
+    /// Rename an existing document while keeping its parent directory and extension.
+    pub fn rename_document(
+        root: &Path,
+        old_rel_path: &Path,
+        new_title: &str,
+    ) -> Result<PathBuf, CoreError> {
+        validate_relative_path(old_rel_path)?;
+        let old_full = root.join(old_rel_path);
+        if !old_full.exists() || !old_full.is_file() {
+            return Err(CoreError::NoteNotFound(old_rel_path.to_path_buf()));
+        }
+
+        let trimmed = new_title.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::InvalidPath("Title cannot be empty".into()));
+        }
+
+        let ext = old_rel_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("md");
+        let ext_suffix = format!(".{ext}");
+        let stem_input = trimmed
+            .strip_suffix(&ext_suffix)
+            .or_else(|| {
+                if trimmed.to_ascii_lowercase().ends_with(&ext_suffix.to_ascii_lowercase()) {
+                    Some(&trimmed[..trimmed.len() - ext_suffix.len()])
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(trimmed);
+
+        let sanitized = sanitize_name(stem_input);
+        if sanitized.is_empty() {
+            return Err(CoreError::InvalidPath("Title has no valid characters".into()));
+        }
+
+        let file_name = format!("{sanitized}.{ext}");
+        let new_rel_path = match old_rel_path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join(&file_name),
+            _ => PathBuf::from(&file_name),
+        };
+
+        if new_rel_path == old_rel_path {
+            return Ok(new_rel_path);
+        }
+
+        let new_full = root.join(&new_rel_path);
+        if new_full.exists() {
+            return Err(CoreError::NoteAlreadyExists(new_rel_path));
+        }
+
+        fs::rename(&old_full, &new_full)?;
+        Ok(new_rel_path)
+    }
+
+    /// Delete a document from the vault.
+    pub fn delete_document(root: &Path, relative_path: &Path) -> Result<(), CoreError> {
+        validate_relative_path(relative_path)?;
+        let full_path = root.join(relative_path);
+        if !full_path.exists() || !full_path.is_file() {
+            return Err(CoreError::NoteNotFound(relative_path.to_path_buf()));
+        }
+        fs::remove_file(full_path)?;
+        Ok(())
+    }
+
+    /// Delete a folder (and its contents) from the vault.
+    pub fn delete_folder(root: &Path, relative_path: &Path) -> Result<(), CoreError> {
+        validate_relative_path(relative_path)?;
+        let full_path = root.join(relative_path);
+        if !full_path.exists() || !full_path.is_dir() {
+            return Err(CoreError::InvalidPath("Folder not found".into()));
+        }
+        fs::remove_dir_all(full_path)?;
+        Ok(())
+    }
+
     /// Create a new folder inside `root` (or `relative_dir` if provided) and return its relative path.
     pub fn create_folder(
         root: &Path,
@@ -225,7 +351,7 @@ impl VaultManager {
                     editable: false,
                 })
             }
-            DocumentKind::Markdown | DocumentKind::Yaml | DocumentKind::Text => {
+            DocumentKind::Markdown | DocumentKind::Yaml | DocumentKind::Text | DocumentKind::Canvas => {
                 let bytes = fs::read(&full_path)?;
                 let text = String::from_utf8_lossy(&bytes).into_owned();
                 Ok(DocumentContent {
@@ -293,11 +419,22 @@ fn scan_dir_recursive(root: &Path, current: &Path) -> Result<Vec<VaultNode>, Cor
         }
     }
 
-    folders.sort_by_key(|a| node_name(a).to_lowercase());
-    notes.sort_by_key(|a| node_name(a).to_lowercase());
+    folders.sort_unstable_by(|a, b| cmp_ignore_ascii_case(node_name(a), node_name(b)));
+    notes.sort_unstable_by(|a, b| cmp_ignore_ascii_case(node_name(a), node_name(b)));
 
     folders.extend(notes);
     Ok(folders)
+}
+
+#[inline]
+fn cmp_ignore_ascii_case(a: &str, b: &str) -> std::cmp::Ordering {
+    for (ca, cb) in a.bytes().zip(b.bytes()) {
+        let ord = ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase());
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a.len().cmp(&b.len())
 }
 
 fn node_name(node: &VaultNode) -> &str {

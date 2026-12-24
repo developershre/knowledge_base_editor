@@ -3,11 +3,14 @@ use dioxus::prelude::*;
 use mindvault_core::VaultNode;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::context_menu::{
+    ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
+    ContextMenuShortcut, ContextMenuTrigger,
+};
 use ui::components::ui::input::Input;
-use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::icons::{
-    ChevronsUpDownIcon, FilePlusIcon, FolderOpenIcon, FolderPlusIcon, HelpCircleIcon, SearchIcon,
-    SettingsIcon,
+    ChevronsUpDownIcon, FilePlusIcon, FolderOpenIcon, FolderPlusIcon, HelpCircleIcon, NetworkIcon,
+    SearchIcon, SettingsIcon,
 };
 
 use crate::state::{LeftPanel, WorkspaceState};
@@ -31,8 +34,9 @@ pub fn LeftSidebar() -> Element {
         .unwrap_or_else(|| "Open Vault".to_string());
 
     rsx! {
-        div { class: "relative flex shrink-0 min-h-0",
-            aside {
+        ContextMenu {
+            ContextMenuTrigger { class: "relative flex shrink-0 min-h-0",
+                aside {
                 style: "width: {width}px;",
                 class: "shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
             // Panel body
@@ -53,8 +57,19 @@ pub fn LeftSidebar() -> Element {
                                     r#type: "button",
                                     title: "New Note (Ctrl+N)",
                                     class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
-                                    onclick: move |_| state.new_note_dialog_open.set(true),
+                                    onclick: move |_| {
+                                        state.create_untitled_note();
+                                    },
                                     FilePlusIcon { size: 14 }
+                                }
+                                button {
+                                    r#type: "button",
+                                    title: "New Canvas",
+                                    class: "h-6 w-6 rounded inline-flex items-center justify-center hover:bg-sidebar-accent hover:text-foreground",
+                                    onclick: move |_| {
+                                        state.create_untitled_canvas();
+                                    },
+                                    NetworkIcon { size: 14 }
                                 }
                                 button {
                                     r#type: "button",
@@ -96,21 +111,17 @@ pub fn LeftSidebar() -> Element {
                                     variant: ButtonVariant::Outline,
                                     size: ButtonSize::Sm,
                                     class: "h-7 text-xs gap-1.5",
-                                    onclick: move |_| state.new_note_dialog_open.set(true),
+                                    onclick: move |_| {
+                                        state.create_untitled_note();
+                                    },
                                     FilePlusIcon { size: 13 }
                                     "New Note"
                                 }
                             }
                         } else {
-                            ScrollArea {
-                                orientation: ScrollAreaOrientation::Vertical,
-                                class: "flex-1 min-h-0",
-                                ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden px-1.5 pb-2",
-                                    div { class: "space-y-0.5",
-                                        for node in tree {
-                                            VaultTreeItem { node, depth: 0 }
-                                        }
-                                    }
+                            div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-1.5 pb-2 space-y-0.5",
+                                for node in tree {
+                                    VaultTreeItem { node, depth: 0 }
                                 }
                             }
                         }
@@ -121,12 +132,21 @@ pub fn LeftSidebar() -> Element {
 
                     rsx! {
                         div { class: "flex-1 flex flex-col min-h-0 p-2.5 gap-2",
-                            div { class: "relative",
+                            div { class: "relative flex items-center",
                                 Input {
                                     value: query.clone(),
                                     placeholder: "Search...",
-                                    class: "h-8 text-xs bg-background rounded-lg",
+                                    class: "h-8 text-xs bg-background rounded-lg pr-7",
                                     on_value_change: move |val| state.search_query.set(val),
+                                }
+                                if !query.is_empty() {
+                                    button {
+                                        r#type: "button",
+                                        title: "Clear search",
+                                        class: "absolute right-2 h-4 w-4 rounded inline-flex items-center justify-center text-xs text-muted-foreground hover:text-foreground",
+                                        onclick: move |_| state.search_query.set(String::new()),
+                                        "×"
+                                    }
                                 }
                             }
                             if vault.is_none() {
@@ -136,40 +156,40 @@ pub fn LeftSidebar() -> Element {
                                         "Open a vault to search documents."
                                     }
                                 }
+                            } else if query.trim().is_empty() {
+                                div { class: "pt-4 px-2 text-center",
+                                    p { class: "text-xs text-muted-foreground leading-relaxed",
+                                        "Type to search note titles, content, and tags across your vault."
+                                    }
+                                }
                             } else if hits.is_empty() {
                                 div { class: "pt-2 px-1",
                                     p { class: "text-xs text-muted-foreground", "No matches found." }
                                 }
                             } else {
-                                ScrollArea {
-                                    orientation: ScrollAreaOrientation::Vertical,
-                                    class: "flex-1 min-h-0",
-                                    ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden",
-                                        div { class: "space-y-1",
-                                            for hit in hits {
-                                                {
-                                                    let is_active = (state.active_note_path)().as_ref() == Some(&hit.file_path);
-                                                    let click_path = hit.file_path.clone();
-                                                    rsx! {
-                                                        button {
-                                                            r#type: "button",
-                                                            class: if is_active {
-                                                                "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left bg-sidebar-accent text-sidebar-accent-foreground"
-                                                            } else {
-                                                                "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left text-sidebar-foreground/90 hover:bg-sidebar-accent/60"
-                                                            },
-                                                            onclick: move |_| state.open_note(click_path.clone()),
-                                                            div { class: "w-full flex items-center justify-between gap-2 text-xs font-medium",
-                                                                span { class: "truncate", "{hit.title}" }
-                                                                span { class: "text-[9px] uppercase px-1 rounded bg-muted text-muted-foreground shrink-0",
-                                                                    "{hit.doc_kind}"
-                                                                }
-                                                            }
-                                                            if !hit.snippet.is_empty() {
-                                                                p { class: "text-[11px] text-muted-foreground line-clamp-2",
-                                                                    "{hit.snippet}"
-                                                                }
-                                                            }
+                                div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden space-y-1",
+                                    for hit in hits {
+                                        {
+                                            let is_active = (state.active_note_path)().as_ref() == Some(&hit.file_path);
+                                            let click_path = hit.file_path.clone();
+                                            rsx! {
+                                                button {
+                                                    r#type: "button",
+                                                    class: if is_active {
+                                                        "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left bg-sidebar-accent text-sidebar-accent-foreground"
+                                                    } else {
+                                                        "w-full flex flex-col items-start gap-0.5 px-2 py-1.5 rounded-sm text-left text-sidebar-foreground/90 hover:bg-sidebar-accent/60"
+                                                    },
+                                                    onclick: move |_| state.open_note(click_path.clone()),
+                                                    div { class: "w-full flex items-center justify-between gap-2 text-xs font-medium",
+                                                        span { class: "truncate", "{hit.title}" }
+                                                        span { class: "text-[9px] uppercase px-1 rounded bg-muted text-muted-foreground shrink-0",
+                                                            "{hit.doc_kind}"
+                                                        }
+                                                    }
+                                                    if !hit.snippet.is_empty() {
+                                                        p { class: "text-[11px] text-muted-foreground line-clamp-2",
+                                                            "{hit.snippet}"
                                                         }
                                                     }
                                                 }
@@ -205,11 +225,8 @@ pub fn LeftSidebar() -> Element {
                                 }
                             }
                         } else {
-                            ScrollArea {
-                                orientation: ScrollAreaOrientation::Vertical,
-                                class: "flex-1 min-h-0",
-                                ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-2",
-                                    div { class: "space-y-0.5",
+                            div { class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-2",
+                                div { class: "space-y-0.5",
                                         for tag in tags {
                                             {
                                                 let tag_name = tag.name.clone();
@@ -264,8 +281,6 @@ pub fn LeftSidebar() -> Element {
                         }
                     }
                 }
-            }
-
             // Bottom Obsidian-style Vault Switcher Footer
             div { class: "h-9 shrink-0 border-t border-sidebar-border px-2 flex items-center justify-between",
                 button {
@@ -279,7 +294,7 @@ pub fn LeftSidebar() -> Element {
                 div { class: "flex items-center gap-0.5",
                     button {
                         r#type: "button",
-                        title: "About MindVault",
+                        title: "About Orynthia",
                         class: "h-7 w-7 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
                         onclick: move |_| state.about_open.set(true),
                         HelpCircleIcon { size: 14 }
@@ -308,6 +323,42 @@ pub fn LeftSidebar() -> Element {
                     state.resizing_left_sidebar.set(true);
                 },
             }
+            }
+            ContextMenuContent { class: "min-w-48",
+                ContextMenuLabel { "Explorer" }
+                ContextMenuItem {
+                    onclick: move |_| {
+                        state.create_untitled_note();
+                    },
+                    "New Note"
+                    ContextMenuShortcut { "Ctrl+N" }
+                }
+                ContextMenuItem {
+                    onclick: move |_| {
+                        state.create_untitled_canvas();
+                    },
+                    "New Canvas"
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.new_folder_dialog_open.set(true),
+                    "New Folder"
+                    ContextMenuShortcut { "Ctrl+Shift+N" }
+                }
+                ContextMenuSeparator {}
+                ContextMenuItem {
+                    onclick: move |_| state.open_vault_dialog(),
+                    "Open Vault..."
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.rebuild_database_index(),
+                    "Refresh & Rebuild Index"
+                }
+                ContextMenuSeparator {}
+                ContextMenuItem {
+                    onclick: move |_| state.left_sidebar_open.set(false),
+                    "Collapse Sidebar"
+                }
+            }
         }
     }
 }
@@ -316,28 +367,65 @@ pub fn LeftSidebar() -> Element {
 fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
     let mut state = use_context::<WorkspaceState>();
     let mut expanded = use_signal(|| true);
+    let mut renaming = use_signal(|| false);
+    let mut rename_draft = use_signal(String::new);
     let indent_px = depth * 12 + 8;
 
     match node {
-        VaultNode::Folder { name, children, .. } => rsx! {
-            div {
-                button {
-                    r#type: "button",
-                    style: "padding-left: {indent_px}px;",
-                    class: "w-full flex items-center gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
-                    onclick: move |_| expanded.set(!expanded()),
-                    span { class: "text-[10px] text-muted-foreground w-3 text-center",
-                        if expanded() { "▾" } else { "▸" }
+        VaultNode::Folder {
+            name,
+            relative_path,
+            children,
+        } => {
+            let folder_note = relative_path.clone();
+            let folder_canvas = relative_path.clone();
+            let folder_del = relative_path.clone();
+            rsx! {
+                div {
+                    ContextMenu {
+                        ContextMenuTrigger { class: "block w-full",
+                            button {
+                                r#type: "button",
+                                style: "padding-left: {indent_px}px;",
+                                class: "w-full flex items-center gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/90 hover:bg-sidebar-accent/60 font-medium",
+                                onclick: move |_| expanded.set(!expanded()),
+                                span { class: "text-[10px] text-muted-foreground w-3 text-center",
+                                    if expanded() { "▾" } else { "▸" }
+                                }
+                                span { class: "truncate", "{name}" }
+                            }
+                        }
+                        ContextMenuContent { class: "min-w-44",
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    expanded.set(true);
+                                    state.create_untitled_note_in(Some(folder_note.clone()));
+                                },
+                                "New Note Here"
+                            }
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    expanded.set(true);
+                                    state.create_untitled_canvas_in(Some(folder_canvas.clone()));
+                                },
+                                "New Canvas Here"
+                            }
+                            ContextMenuSeparator {}
+                            ContextMenuItem {
+                                destructive: true,
+                                onclick: move |_| state.delete_folder(folder_del.clone()),
+                                "Delete Folder"
+                            }
+                        }
                     }
-                    span { class: "truncate", "{name}" }
-                }
-                if expanded() {
-                    for child in children {
-                        VaultTreeItem { node: child, depth: depth + 1 }
+                    if expanded() {
+                        for child in children {
+                            VaultTreeItem { node: child, depth: depth + 1 }
+                        }
                     }
                 }
             }
-        },
+        }
         VaultNode::Note {
             name,
             relative_path,
@@ -345,21 +433,105 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
         } => {
             let is_active = (state.active_note_path)().as_ref() == Some(&relative_path);
             let click_path = relative_path.clone();
+            let ctx_open_path = relative_path.clone();
+            let ctx_tab_path = relative_path.clone();
+            let rename_path = relative_path.clone();
+            let rename_path_blur = relative_path.clone();
+            let del_path = relative_path.clone();
+            let stem_for_rename = relative_path
+                .file_stem()
+                .or_else(|| relative_path.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or(&name)
+                .to_string();
             let badge = kind.badge_label();
             rsx! {
-                button {
-                    r#type: "button",
-                    style: "padding-left: {indent_px + 14}px;",
-                    class: if is_active {
-                        "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                    } else {
-                        "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
-                    },
-                    onclick: move |_| state.open_note(click_path.clone()),
-                    span { class: "truncate", "{name}" }
-                    if badge != "MD" {
-                        span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
-                            "{badge}"
+                if renaming() {
+                    div {
+                        style: "padding-left: {indent_px + 14}px;",
+                        class: "pr-2 py-0.5",
+                        input {
+                            r#type: "text",
+                            autofocus: true,
+                            class: "w-full rounded bg-background px-1.5 py-0.5 text-xs text-foreground ring-1 ring-primary outline-none",
+                            value: "{rename_draft}",
+                            oninput: move |e| rename_draft.set(e.value()),
+                            onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter {
+                                    state.rename_document_at(rename_path.clone(), rename_draft());
+                                    renaming.set(false);
+                                } else if e.key() == Key::Escape {
+                                    renaming.set(false);
+                                }
+                            },
+                            onblur: move |_| {
+                                state.rename_document_at(rename_path_blur.clone(), rename_draft());
+                                renaming.set(false);
+                            },
+                        }
+                    }
+                } else {
+                    ContextMenu {
+                        ContextMenuTrigger { class: "block w-full",
+                            button {
+                                r#type: "button",
+                                style: "padding-left: {indent_px + 14}px;",
+                                class: if is_active {
+                                    "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                                } else {
+                                    "w-full flex items-center justify-between gap-1.5 py-1 pr-2 rounded-md text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent/60"
+                                },
+                                onclick: move |_| state.open_note(click_path.clone()),
+                                span { class: "truncate", "{name}" }
+                                if badge != "MD" {
+                                    span { class: "text-[9px] uppercase px-1 rounded bg-muted/80 text-muted-foreground shrink-0",
+                                        "{badge}"
+                                    }
+                                }
+                            }
+                        }
+                        ContextMenuContent { class: "min-w-44",
+                            ContextMenuItem {
+                                onclick: move |_| state.open_note(ctx_open_path.clone()),
+                                "Open"
+                            }
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    state.new_tab();
+                                    state.open_note(ctx_tab_path.clone());
+                                },
+                                "Open in New Tab"
+                            }
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    rename_draft.set(stem_for_rename.clone());
+                                    renaming.set(true);
+                                },
+                                "Rename"
+                            }
+                            ContextMenuSeparator {}
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    state.create_untitled_note();
+                                },
+                                "New Note"
+                            }
+                            ContextMenuItem {
+                                onclick: move |_| {
+                                    state.create_untitled_canvas();
+                                },
+                                "New Canvas"
+                            }
+                            ContextMenuItem {
+                                onclick: move |_| state.new_folder_dialog_open.set(true),
+                                "New Folder"
+                            }
+                            ContextMenuSeparator {}
+                            ContextMenuItem {
+                                destructive: true,
+                                onclick: move |_| state.delete_document(del_path.clone()),
+                                "Delete"
+                            }
                         }
                     }
                 }

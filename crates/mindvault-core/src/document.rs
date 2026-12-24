@@ -68,7 +68,7 @@ pub fn parse_document_blocks(kind: DocumentKind, content: &str) -> Vec<DocumentB
     match kind {
         DocumentKind::Markdown => parse_markdown_blocks(content),
         DocumentKind::Yaml => parse_yaml_blocks(content),
-        DocumentKind::Text | DocumentKind::Pdf => parse_plaintext_blocks(content),
+        DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas => parse_plaintext_blocks(content),
     }
 }
 

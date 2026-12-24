@@ -9,6 +9,19 @@ use crate::{NoteSummary, RecentNoteRecord, SearchHit, StorageError};
 pub struct NoteRepository;
 
 impl NoteRepository {
+    /// Fast check to skip re-indexing documents whose content hash has not changed.
+    pub fn is_hash_unchanged_in_tx(
+        tx: &Transaction<'_>,
+        rel_path: &str,
+        content_hash: &str,
+    ) -> Result<bool, StorageError> {
+        let existing: Option<String> = tx
+            .prepare_cached("SELECT content_hash FROM notes WHERE file_path = ?1")?
+            .query_row(params![rel_path], |r| r.get(0))
+            .optional()?;
+        Ok(existing.as_deref() == Some(content_hash))
+    }
+
     /// Insert or update a note row and its FTS5 full-text index entry, returning `note_id`.
     pub fn upsert_in_tx(
         tx: &Transaction<'_>,
@@ -94,7 +107,7 @@ impl NoteRepository {
 
     /// List all indexed notes ordered by title.
     pub fn list_all(conn: &Connection) -> Result<Vec<NoteSummary>, StorageError> {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT id, title, file_path, doc_kind FROM notes ORDER BY title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -116,7 +129,7 @@ impl NoteRepository {
     ) -> Result<Vec<SearchHit>, StorageError> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare_cached(
                 "SELECT id, title, file_path, doc_kind FROM notes ORDER BY updated_at DESC LIMIT ?1",
             )?;
             let rows = stmt.query_map(params![limit as i64], |row| {
@@ -136,7 +149,7 @@ impl NoteRepository {
             return Ok(Vec::new());
         }
 
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare_cached(
             "SELECT n.id, n.title, n.file_path, n.doc_kind, snippet(notes_fts, 3, '', '', '…', 14)
              FROM notes_fts f
              JOIN notes n ON n.id = f.note_id

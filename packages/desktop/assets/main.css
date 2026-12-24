@@ -7,3 +7,18 @@ body {
     overflow: hidden;
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }
+
+/* GPU-composited layer promotion when hardware acceleration is enabled */
+.gpu-accelerated .gpu-layer {
+    transform: translateZ(0);
+    will-change: transform, scroll-position;
+}
+
+.gpu-accelerated .doc-block {
+    contain: layout style paint;
+}
+
+/* Software rendering fallback: avoid expensive backdrop blur compositing */
+.software-render * {
+    backdrop-filter: none !important;
+}
