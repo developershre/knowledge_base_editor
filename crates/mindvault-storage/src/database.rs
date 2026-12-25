@@ -499,13 +499,13 @@ impl VaultDatabase {
         let mut hits = Vec::new();
 
         for n in guard.index.notes.values() {
-            let title_match = n.title.to_ascii_lowercase().contains(&q_lower);
-            let tag_match = n.tags.iter().any(|t| t.to_ascii_lowercase().contains(&q_lower));
+            let title_match = contains_ignore_case(&n.title, &q_lower);
+            let tag_match = n.tags.iter().any(|t| contains_ignore_case(t, &q_lower));
             let alias_match = n
                 .aliases
                 .iter()
-                .any(|a| a.to_ascii_lowercase().contains(&q_lower));
-            let body_pos = n.searchable_text.to_ascii_lowercase().find(&q_lower);
+                .any(|a| contains_ignore_case(a, &q_lower));
+            let body_pos = find_ignore_case(&n.searchable_text, &q_lower);
 
             if title_match || tag_match || alias_match || body_pos.is_some() {
                 let snippet = if let Some(pos) = body_pos {
@@ -835,12 +835,20 @@ impl NoteResolver {
         if note_part.is_empty() {
             return None;
         }
-        let lower = note_part.to_ascii_lowercase();
+        let lower = note_part.replace('\\', "/").to_ascii_lowercase();
+        let md_suffix = format!("/{lower}.md");
+        let raw_suffix = format!("/{lower}");
         self.by_rel_lower
             .get(&lower)
             .or_else(|| self.by_rel_lower.get(&format!("{lower}.md")))
             .or_else(|| self.by_stem_lower.get(&lower))
             .or_else(|| self.by_alias_lower.get(&lower))
+            .or_else(|| {
+                self.by_rel_lower
+                    .iter()
+                    .find(|(k, _)| k.ends_with(&md_suffix) || k.ends_with(&raw_suffix))
+                    .map(|(_, v)| v)
+            })
             .cloned()
     }
 }
@@ -927,7 +935,7 @@ fn build_indexed_note(
         }
     }
 
-    let searchable_text: String = content.chars().take(16_384).collect();
+    let searchable_text: String = content.chars().take(1_536).collect();
 
     IndexedNote {
         id: existing_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
@@ -1053,6 +1061,29 @@ fn compute_content_hash(content: &str) -> String {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     format!("{hash:016x}")
+}
+
+/// Zero-allocation ASCII case-insensitive substring search (safe for UTF-8 haystacks).
+fn find_ignore_case(haystack: &str, needle_lower: &str) -> Option<usize> {
+    if needle_lower.is_empty() {
+        return Some(0);
+    }
+    if !needle_lower.is_ascii() {
+        return haystack.to_ascii_lowercase().find(needle_lower);
+    }
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.len() > h.len() {
+        return None;
+    }
+    h.windows(n.len())
+        .enumerate()
+        .find(|&(i, w)| haystack.is_char_boundary(i) && w.eq_ignore_ascii_case(n))
+        .map(|(i, _)| i)
+}
+
+fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
+    find_ignore_case(haystack, needle_lower).is_some()
 }
 
 fn extract_snippet(text: &str, match_pos: usize, match_len: usize) -> String {

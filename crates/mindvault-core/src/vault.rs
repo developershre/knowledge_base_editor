@@ -343,7 +343,10 @@ impl VaultManager {
             | DocumentKind::Text
             | DocumentKind::Canvas => {
                 let bytes = fs::read(&full_path)?;
-                let text = String::from_utf8_lossy(&bytes).into_owned();
+                let text = match String::from_utf8(bytes) {
+                    Ok(s) => s,
+                    Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                };
                 Ok(DocumentContent {
                     kind,
                     text,

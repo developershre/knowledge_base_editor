@@ -6,7 +6,10 @@ use mindvault_core::{
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::separator::Separator;
-use ui::icons::{CloseIcon, InfoIcon, PlusIcon, SquareCheckIcon, SquareIcon, TagIcon};
+use ui::icons::{
+    ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, InfoIcon, ListTreeIcon,
+    PlusIcon, SquareCheckIcon, SquareIcon, TagIcon,
+};
 
 use crate::components::{MediaViewer, PdfViewer};
 use crate::editor::{EditorConfig as CmEditorConfig, EditorMode as CmEditorMode, MarkdownEditor};
@@ -491,6 +494,28 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
     }
 }
 
+/// Format a WikiLink (`[[target|alias]]` or `[[target#heading]]`) the way Obsidian renders it.
+fn format_wikilink_display(raw: &str) -> String {
+    if let Some((_, alias)) = raw.split_once('|') {
+        let alias = alias.trim();
+        if !alias.is_empty() {
+            return alias.to_string();
+        }
+    }
+    let target = raw.split('|').next().unwrap_or(raw).trim();
+    if let Some((note, heading)) = target.split_once('#') {
+        let note = note.trim();
+        let heading = heading.trim();
+        if note.is_empty() {
+            return heading.to_string();
+        }
+        if !heading.is_empty() {
+            return format!("{note} > {heading}");
+        }
+    }
+    target.to_string()
+}
+
 fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Element {
     rsx! {
         for span in spans {
@@ -512,15 +537,16 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                 },
                 InlineSpan::WikiLink(target) => {
                     let target_owned = target.clone();
+                    let display_text = format_wikilink_display(target);
                     rsx! {
                         button {
                             r#type: "button",
-                            class: "text-primary underline decoration-primary/40 underline-offset-2 font-medium hover:decoration-primary cursor-pointer",
+                            class: "text-primary underline decoration-primary/45 underline-offset-2 hover:decoration-primary cursor-pointer",
                             onclick: move |e| {
                                 e.stop_propagation();
                                 state.open_wikilink(&target_owned);
                             },
-                            "[[{target}]]"
+                            "{display_text}"
                         }
                     }
                 }
@@ -628,66 +654,6 @@ fn split_frontmatter_and_body(content: &str) -> (String, Vec<String>, String) {
     }
 
     (String::new(), Vec::new(), content.to_string())
-}
-
-/// Rebuild note content with updated `tags` in YAML frontmatter while keeping body intact.
-fn rebuild_with_tags(fm_raw: &str, new_tags: &[String], body: &str) -> String {
-    if fm_raw.is_empty() {
-        if new_tags.is_empty() {
-            return body.to_string();
-        }
-        let mut out = String::from("---\ntags:\n");
-        for tag in new_tags {
-            out.push_str(&format!("  - {tag}\n"));
-        }
-        out.push_str("---\n");
-        out.push_str(body);
-        return out;
-    }
-
-    let inner = fm_raw
-        .trim_start_matches("---\r\n")
-        .trim_start_matches("---\n")
-        .trim_end_matches(&['\r', '\n'][..]);
-    let inner = inner.strip_suffix("---").unwrap_or(inner).trim_end();
-
-    let mut kept_lines = Vec::new();
-    let mut in_tags = false;
-    for line in inner.lines() {
-        let t = line.trim();
-        if t.starts_with("tags:") {
-            in_tags = true;
-            continue;
-        }
-        if in_tags {
-            if t.starts_with("- ") {
-                continue;
-            }
-            if t.contains(':') {
-                in_tags = false;
-            }
-        }
-        kept_lines.push(line.to_string());
-    }
-
-    if kept_lines.is_empty() && new_tags.is_empty() {
-        return body.to_string();
-    }
-
-    let mut out = String::from("---\n");
-    for l in kept_lines {
-        out.push_str(&l);
-        out.push('\n');
-    }
-    if !new_tags.is_empty() {
-        out.push_str("tags:\n");
-        for tag in new_tags {
-            out.push_str(&format!("  - {tag}\n"));
-        }
-    }
-    out.push_str("---\n");
-    out.push_str(body);
-    out
 }
 
 /// Smart list/blockquote continuation when pressing Enter on a line.
@@ -934,12 +900,29 @@ fn group_markdown_lines(lines: &[String], editing_line: Option<usize>) -> Vec<No
     out
 }
 
+fn heading_level(line: &str) -> Option<u8> {
+    let trimmed = line.trim_start();
+    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+    if (1..=6).contains(&hashes) && trimmed.as_bytes().get(hashes).is_some_and(|b| *b == b' ' || *b == b'\t') {
+        Some(hashes as u8)
+    } else {
+        None
+    }
+}
+
 /// Real-time line-by-line Obsidian Markdown notepad editor:
 /// Title (above) -> Optional Tags (styled links) -> Line-by-line editable body.
 #[component]
 fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>) -> Element {
     let state = use_context::<WorkspaceState>();
     let content = (state.active_note_content)();
+    let active_note = (state.active_note_path)();
+    let mut tracked_note = use_signal(|| Option::<std::path::PathBuf>::None);
+    let mut collapsed_headings = use_signal(std::collections::HashSet::<usize>::new);
+    if tracked_note() != active_note {
+        tracked_note.set(active_note);
+        collapsed_headings.write().clear();
+    }
 
     let (fm_raw, tags, body) = split_frontmatter_and_body(&content);
     let lines: Vec<String> = if body.is_empty() {
@@ -962,12 +945,39 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
         }
     }
 
+    // Compute which lines are hidden under a collapsed heading (# H1, ## H2, ..., ###### H6).
+    let mut hidden_by_heading = vec![false; line_count];
+    {
+        let collapsed = collapsed_headings.read();
+        let mut collapsed_stack: Vec<u8> = Vec::new();
+        for i in 0..line_count {
+            if !fence_flags[i] {
+                if let Some(lvl) = heading_level(&lines[i]) {
+                    while let Some(&top) = collapsed_stack.last() {
+                        if top >= lvl {
+                            collapsed_stack.pop();
+                        } else {
+                            break;
+                        }
+                    }
+                    let hidden = !collapsed_stack.is_empty();
+                    hidden_by_heading[i] = hidden;
+                    if !hidden && collapsed.contains(&i) {
+                        collapsed_stack.push(lvl);
+                    }
+                    continue;
+                }
+            }
+            hidden_by_heading[i] = !collapsed_stack.is_empty();
+        }
+    }
+
     let segments = group_markdown_lines(&lines, editing_line());
 
     rsx! {
         div { class: "flex-1 flex flex-col min-h-0",
-            // Optional Tags row (styled clickable pills + inline add)
-            NoteTagsBar {
+            // Obsidian-style collapsible Properties panel (tags, aliases, and custom YAML fields)
+            NotePropertiesPanel {
                 fm_raw: fm_raw.clone(),
                 tags,
                 body,
@@ -977,7 +987,11 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
             div { class: "mt-3 space-y-0.5",
                 for segment in segments {
                     match segment {
-                        NotepadSegment::Table { start, headers, rows } => rsx! {
+                        NotepadSegment::Table { start, headers, rows } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
+                                rsx! {
                             div {
                                 key: "table-{start}",
                                 class: "my-2 overflow-x-auto",
@@ -1009,8 +1023,14 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                     }
                                 }
                             }
+                                }
+                            }
                         },
-                        NotepadSegment::CodeBlock { start, language, code } => rsx! {
+                        NotepadSegment::CodeBlock { start, language, code } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
+                                rsx! {
                             div {
                                 key: "code-{start}",
                                 class: "my-2 rounded-md border border-border bg-muted/50 overflow-hidden cursor-text",
@@ -1024,8 +1044,13 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                     "{code}"
                                 }
                             }
+                                }
+                            }
                         },
                         NotepadSegment::Callout { start, kind, title, body } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
                             let (box_cls, title_cls) = callout_style(&kind);
                             rsx! {
                                 div {
@@ -1043,11 +1068,17 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                     }
                                 }
                             }
+                            }
                         }
                         NotepadSegment::Line(idx) => {
+                            if hidden_by_heading.get(idx).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
                             let is_editing = editing_line() == Some(idx);
                             let line_val = lines[idx].clone();
                             let in_code_fence = fence_flags[idx];
+                            let is_heading = !in_code_fence && heading_level(&line_val).is_some();
+                            let is_heading_collapsed = is_heading && collapsed_headings.read().contains(&idx);
 
                         if is_editing {
                             let approx_rows = ((line_val.chars().count() / 76) + 1).clamp(1, 8);
@@ -1183,10 +1214,33 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                             rsx! {
                                 div {
                                     key: "view-line-{idx}",
-                                    class: "py-0.5 cursor-text min-h-[1.65em]",
+                                    class: "group relative py-0.5 cursor-text min-h-[1.65em]",
                                     onclick: move |_| {
                                         editing_line.set(Some(idx));
                                     },
+                                    if is_heading {
+                                        button {
+                                            r#type: "button",
+                                            title: if is_heading_collapsed { "Expand section" } else { "Collapse section" },
+                                            class: if is_heading_collapsed {
+                                                "absolute -left-5 top-1.5 h-4 w-4 rounded inline-flex items-center justify-center text-primary opacity-90 hover:bg-accent cursor-pointer"
+                                            } else {
+                                                "absolute -left-5 top-1.5 h-4 w-4 rounded inline-flex items-center justify-center text-muted-foreground opacity-0 group-hover:opacity-80 hover:!opacity-100 hover:bg-accent cursor-pointer"
+                                            },
+                                            onclick: move |e| {
+                                                e.stop_propagation();
+                                                let mut set = collapsed_headings.write();
+                                                if !set.remove(&idx) {
+                                                    set.insert(idx);
+                                                }
+                                            },
+                                            if is_heading_collapsed {
+                                                ChevronRightIcon { size: 13 }
+                                            } else {
+                                                ChevronDownIcon { size: 13 }
+                                            }
+                                        }
+                                    }
                                     {render_notepad_markdown_line(
                                         &line_val,
                                         idx,
@@ -1197,6 +1251,7 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                 }
                             }
                         }
+                            }
                         }
                     }
                 }
@@ -1221,96 +1276,467 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum YamlPropValue {
+    Text(String),
+    List(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct YamlProp {
+    key: String,
+    value: YamlPropValue,
+}
+
+const COMMON_PROPERTY_KEYS: &[&str] = &[
+    "tags",
+    "aliases",
+    "title",
+    "status",
+    "type",
+    "created",
+    "updated",
+    "author",
+    "category",
+    "source",
+    "summary",
+    "section",
+    "module",
+];
+
+fn is_list_property_key(key: &str) -> bool {
+    matches!(key.trim().to_ascii_lowercase().as_str(), "tags" | "aliases")
+}
+
+fn parse_frontmatter_props(fm_raw: &str) -> Vec<YamlProp> {
+    let mut props: Vec<YamlProp> = Vec::new();
+    let trimmed_fm = fm_raw.trim();
+    if trimmed_fm.is_empty() {
+        return props;
+    }
+    let inner = trimmed_fm
+        .strip_prefix("---")
+        .unwrap_or(trimmed_fm)
+        .strip_suffix("---")
+        .unwrap_or(trimmed_fm);
+
+    let mut current_idx: Option<usize> = None;
+    for raw_line in inner.lines() {
+        let t = raw_line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some(item) = t.strip_prefix("- ") {
+            if let Some(idx) = current_idx {
+                let val = item.trim().trim_matches(&['"', '\''][..]).to_string();
+                match &mut props[idx].value {
+                    YamlPropValue::List(items) => {
+                        if !val.is_empty() {
+                            items.push(val);
+                        }
+                    }
+                    YamlPropValue::Text(prev) => {
+                        let mut items = Vec::new();
+                        if !prev.is_empty() {
+                            items.push(std::mem::take(prev));
+                        }
+                        if !val.is_empty() {
+                            items.push(val);
+                        }
+                        props[idx].value = YamlPropValue::List(items);
+                    }
+                }
+            }
+            continue;
+        }
+        if let Some((k, rest)) = t.split_once(':') {
+            let key = k.trim().to_string();
+            if key.is_empty() {
+                current_idx = None;
+                continue;
+            }
+            let val_part = rest.trim();
+            let value = if (val_part.starts_with('[') && val_part.ends_with(']'))
+                || (val_part.is_empty() && is_list_property_key(&key))
+                || is_list_property_key(&key)
+            {
+                let inner_list = val_part.trim_matches(&['[', ']'][..]);
+                let items: Vec<String> = inner_list
+                    .split(',')
+                    .map(|p| {
+                        let s = p.trim().trim_matches(&['"', '\''][..]);
+                        if key.eq_ignore_ascii_case("tags") {
+                            s.trim_start_matches('#').to_string()
+                        } else {
+                            s.to_string()
+                        }
+                    })
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                YamlPropValue::List(items)
+            } else {
+                YamlPropValue::Text(val_part.trim_matches(&['"', '\''][..]).to_string())
+            };
+            props.push(YamlProp { key, value });
+            current_idx = Some(props.len() - 1);
+        }
+    }
+    props
+}
+
+fn serialize_frontmatter_props(props: &[YamlProp], body: &str) -> String {
+    if props.is_empty() {
+        return body.to_string();
+    }
+    let mut out = String::from("---\n");
+    for prop in props {
+        match &prop.value {
+            YamlPropValue::List(items) => {
+                if items.is_empty() {
+                    out.push_str(&format!("{}: []\n", prop.key));
+                } else {
+                    out.push_str(&format!("{}:\n", prop.key));
+                    for item in items {
+                        out.push_str(&format!("  - {item}\n"));
+                    }
+                }
+            }
+            YamlPropValue::Text(val) => {
+                if val.is_empty() {
+                    out.push_str(&format!("{}:\n", prop.key));
+                } else {
+                    out.push_str(&format!("{}: {val}\n", prop.key));
+                }
+            }
+        }
+    }
+    out.push_str("---\n");
+    out.push_str(body);
+    out
+}
+
 #[component]
-fn NoteTagsBar(fm_raw: String, tags: Vec<String>, body: String) -> Element {
+fn NotePropertiesPanel(fm_raw: String, tags: Vec<String>, body: String) -> Element {
     let mut state = use_context::<WorkspaceState>();
-    let mut adding = use_signal(|| false);
-    let mut tag_draft = use_signal(String::new);
+    let mut collapsed = use_signal(|| false);
+    let mut adding_prop = use_signal(|| false);
+    let mut new_prop_key = use_signal(String::new);
+    let mut active_list_add = use_signal(|| Option::<String>::None);
+    let mut list_item_draft = use_signal(String::new);
+
+    let mut props = parse_frontmatter_props(&fm_raw);
+    if !tags.is_empty() && !props.iter().any(|p| p.key.eq_ignore_ascii_case("tags")) {
+        props.push(YamlProp {
+            key: "tags".to_string(),
+            value: YamlPropValue::List(tags),
+        });
+    }
+
+    let existing_keys: std::collections::HashSet<String> =
+        props.iter().map(|p| p.key.to_ascii_lowercase()).collect();
+    let key_query = new_prop_key().trim().to_ascii_lowercase();
+    let suggestions: Vec<&'static str> = COMMON_PROPERTY_KEYS
+        .iter()
+        .copied()
+        .filter(|k| {
+            !existing_keys.contains(&k.to_ascii_lowercase())
+                && (key_query.is_empty() || k.contains(&key_query))
+        })
+        .collect();
+
+    let props_for_add = props.clone();
+    let body_for_add = body.clone();
+    let commit_new_prop = move |raw_key: String| {
+        let key = raw_key.trim().replace(' ', "_");
+        if !key.is_empty()
+            && !props_for_add
+                .iter()
+                .any(|p| p.key.eq_ignore_ascii_case(&key))
+        {
+            let mut next = props_for_add.clone();
+            let value = if is_list_property_key(&key) {
+                YamlPropValue::List(Vec::new())
+            } else {
+                YamlPropValue::Text(String::new())
+            };
+            next.push(YamlProp { key, value });
+            state.active_note_content.set(serialize_frontmatter_props(&next, &body_for_add));
+            state.is_dirty.set(true);
+        }
+        adding_prop.set(false);
+        new_prop_key.set(String::new());
+    };
 
     rsx! {
-        div { class: "flex flex-wrap items-center gap-1.5 pb-3 mb-2 border-b border-border/50 min-h-7",
-            TagIcon { size: 13, class: "text-muted-foreground/70 shrink-0 mr-0.5" }
-            for tag in tags.iter() {
-                {
-                    let tag_search = tag.clone();
-                    let tag_remove = tag.clone();
-                    let fm_rem = fm_raw.clone();
-                    let tags_rem = tags.clone();
-                    let body_rem = body.clone();
-                    rsx! {
-                        span { class: "group inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary",
-                            button {
-                                r#type: "button",
-                                class: "hover:underline cursor-pointer",
-                                title: "Search #{tag_search}",
-                                onclick: move |_| {
-                                    state.search_query.set(format!("#{tag_search}"));
-                                    state.left_sidebar_open.set(true);
-                                    state.left_panel.set(LeftPanel::Search);
-                                },
-                                "#{tag}"
-                            }
-                            button {
-                                r#type: "button",
-                                title: "Remove tag",
-                                class: "opacity-60 hover:opacity-100 hover:text-destructive cursor-pointer",
-                                onclick: move |_| {
-                                    let next: Vec<String> = tags_rem
-                                        .iter()
-                                        .filter(|t| *t != &tag_remove)
-                                        .cloned()
-                                        .collect();
-                                    let updated = rebuild_with_tags(&fm_rem, &next, &body_rem);
-                                    state.active_note_content.set(updated);
-                                    state.is_dirty.set(true);
-                                },
-                                CloseIcon { size: 11 }
-                            }
-                        }
+        div { class: "pb-3 mb-3 border-b border-border/50 text-xs select-none",
+            button {
+                r#type: "button",
+                class: "flex items-center gap-1 text-[12px] font-semibold text-foreground/90 hover:text-foreground mb-1.5 cursor-pointer",
+                onclick: move |_| collapsed.set(!collapsed()),
+                if collapsed() {
+                    ChevronRightIcon { size: 13, class: "text-muted-foreground" }
+                } else {
+                    ChevronDownIcon { size: 13, class: "text-muted-foreground" }
+                }
+                "Properties"
+                if !props.is_empty() {
+                    span { class: "ml-1 text-[10px] font-normal text-muted-foreground",
+                        "({props.len()})"
                     }
                 }
             }
 
-            if adding() {
-                input {
-                    r#type: "text",
-                    placeholder: "tag-name",
-                    autofocus: true,
-                    onmounted: move |evt| async move {
-                        let _ = evt.set_focus(true).await;
-                    },
-                    class: "h-6 w-28 rounded-full border border-border bg-muted/40 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
-                    value: "{tag_draft}",
-                    oninput: move |e| tag_draft.set(e.value()),
-                    onblur: move |_| {
-                        adding.set(false);
-                        tag_draft.set(String::new());
-                    },
-                    onkeydown: move |e: KeyboardEvent| {
-                        if e.key() == Key::Enter {
-                            let clean = tag_draft().trim().trim_start_matches('#').to_string();
-                            if !clean.is_empty() && !tags.contains(&clean) {
-                                let mut next = tags.clone();
-                                next.push(clean);
-                                let updated = rebuild_with_tags(&fm_raw, &next, &body);
-                                state.active_note_content.set(updated);
-                                state.is_dirty.set(true);
+            if !collapsed() {
+                div { class: "space-y-1",
+                    for (idx, prop) in props.iter().enumerate() {
+                        {
+                            let key_name = prop.key.clone();
+                            let is_tags = key_name.eq_ignore_ascii_case("tags");
+                            let is_aliases = key_name.eq_ignore_ascii_case("aliases");
+                            let props_del = props.clone();
+                            let body_del = body.clone();
+                            rsx! {
+                                div {
+                                    key: "prop-{key_name}",
+                                    class: "group flex items-start gap-2 rounded-md px-1.5 py-1 hover:bg-muted/35 transition-colors",
+                                    // Left column: icon + key name
+                                    div { class: "w-32 shrink-0 flex items-center gap-1.5 text-muted-foreground pt-0.5",
+                                        if is_tags {
+                                            TagIcon { size: 13, class: "shrink-0 opacity-75" }
+                                        } else if is_aliases {
+                                            ArrowRightIcon { size: 13, class: "shrink-0 opacity-75" }
+                                        } else {
+                                            ListTreeIcon { size: 13, class: "shrink-0 opacity-75" }
+                                        }
+                                        span { class: "truncate text-[12px]", "{key_name}" }
+                                        button {
+                                            r#type: "button",
+                                            title: "Remove property",
+                                            class: "ml-auto opacity-0 group-hover:opacity-70 hover:!opacity-100 hover:text-destructive cursor-pointer",
+                                            onclick: move |_| {
+                                                let mut next = props_del.clone();
+                                                if idx < next.len() {
+                                                    next.remove(idx);
+                                                }
+                                                state.active_note_content.set(serialize_frontmatter_props(&next, &body_del));
+                                                state.is_dirty.set(true);
+                                            },
+                                            CloseIcon { size: 11 }
+                                        }
+                                    }
+
+                                    // Right column: value editor (chips or text)
+                                    div { class: "flex-1 min-w-0",
+                                        match &prop.value {
+                                            YamlPropValue::List(items) => {
+                                                let key_for_add = key_name.clone();
+                                                let is_adding_here = active_list_add().as_deref() == Some(key_name.as_str());
+                                                let props_list_add = props.clone();
+                                                let body_list_add = body.clone();
+                                                rsx! {
+                                                    div { class: "flex flex-wrap items-center gap-1.5",
+                                                        for (item_idx, item) in items.iter().enumerate() {
+                                                            {
+                                                                let item_display = item.clone();
+                                                                let item_search = item.clone();
+                                                                let props_rem = props.clone();
+                                                                let body_rem = body.clone();
+                                                                let pill_class = if is_tags {
+                                                                    "inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                                                                } else {
+                                                                    "inline-flex items-center gap-1 rounded-md bg-muted/70 px-2 py-0.5 text-[11px] text-foreground"
+                                                                };
+                                                                rsx! {
+                                                                    span { class: "{pill_class}",
+                                                                        if is_tags {
+                                                                            button {
+                                                                                r#type: "button",
+                                                                                class: "hover:underline cursor-pointer",
+                                                                                onclick: move |_| {
+                                                                                    state.search_query.set(format!("#{item_search}"));
+                                                                                    state.left_sidebar_open.set(true);
+                                                                                    state.left_panel.set(LeftPanel::Search);
+                                                                                },
+                                                                                "{item_display}"
+                                                                            }
+                                                                        } else {
+                                                                            span { "{item_display}" }
+                                                                        }
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            title: "Remove",
+                                                                            class: "opacity-60 hover:opacity-100 hover:text-destructive cursor-pointer",
+                                                                            onclick: move |_| {
+                                                                                let mut next = props_rem.clone();
+                                                                                if let Some(YamlProp { value: YamlPropValue::List(ref mut list), .. }) = next.get_mut(idx) {
+                                                                                    if item_idx < list.len() {
+                                                                                        list.remove(item_idx);
+                                                                                    }
+                                                                                }
+                                                                                state.active_note_content.set(serialize_frontmatter_props(&next, &body_rem));
+                                                                                state.is_dirty.set(true);
+                                                                            },
+                                                                            CloseIcon { size: 10 }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        if is_adding_here {
+                                                            input {
+                                                                r#type: "text",
+                                                                placeholder: if is_tags { "tag" } else { "value" },
+                                                                autofocus: true,
+                                                                onmounted: move |evt| async move {
+                                                                    let _ = evt.set_focus(true).await;
+                                                                },
+                                                                class: "h-5 w-28 rounded-full border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:ring-1 focus:ring-primary",
+                                                                value: "{list_item_draft}",
+                                                                oninput: move |e| list_item_draft.set(e.value()),
+                                                                onblur: move |_| {
+                                                                    active_list_add.set(None);
+                                                                    list_item_draft.set(String::new());
+                                                                },
+                                                                onkeydown: move |e: KeyboardEvent| {
+                                                                    if e.key() == Key::Enter {
+                                                                        let raw_val = list_item_draft().trim().to_string();
+                                                                        let clean = if is_tags {
+                                                                            raw_val.trim_start_matches('#').to_string()
+                                                                        } else {
+                                                                            raw_val
+                                                                        };
+                                                                        if !clean.is_empty() {
+                                                                            let mut next = props_list_add.clone();
+                                                                            if let Some(YamlProp { value: YamlPropValue::List(ref mut list), .. }) = next.get_mut(idx) {
+                                                                                if !list.contains(&clean) {
+                                                                                    list.push(clean);
+                                                                                }
+                                                                            }
+                                                                            state.active_note_content.set(serialize_frontmatter_props(&next, &body_list_add));
+                                                                            state.is_dirty.set(true);
+                                                                        }
+                                                                        active_list_add.set(None);
+                                                                        list_item_draft.set(String::new());
+                                                                    } else if e.key() == Key::Escape {
+                                                                        active_list_add.set(None);
+                                                                        list_item_draft.set(String::new());
+                                                                    }
+                                                                },
+                                                            }
+                                                        } else {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer",
+                                                                onclick: move |_| {
+                                                                    list_item_draft.set(String::new());
+                                                                    active_list_add.set(Some(key_for_add.clone()));
+                                                                },
+                                                                PlusIcon { size: 10 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            YamlPropValue::Text(val) => {
+                                                let props_txt = props.clone();
+                                                let body_txt = body.clone();
+                                                rsx! {
+                                                    input {
+                                                        r#type: "text",
+                                                        value: "{val}",
+                                                        placeholder: "Empty",
+                                                        class: "w-full bg-transparent text-[12px] text-foreground placeholder:text-muted-foreground/50 outline-none rounded px-1 py-0.5 focus:bg-background/80 focus:ring-1 focus:ring-primary/50",
+                                                        oninput: move |e| {
+                                                            let mut next = props_txt.clone();
+                                                            if let Some(p) = next.get_mut(idx) {
+                                                                p.value = YamlPropValue::Text(e.value());
+                                                            }
+                                                            state.active_note_content.set(serialize_frontmatter_props(&next, &body_txt));
+                                                            state.is_dirty.set(true);
+                                                        },
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            adding.set(false);
-                            tag_draft.set(String::new());
-                        } else if e.key() == Key::Escape {
-                            adding.set(false);
-                            tag_draft.set(String::new());
                         }
-                    },
-                }
-            } else {
-                button {
-                    r#type: "button",
-                    class: "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer",
-                    onclick: move |_| adding.set(true),
-                    PlusIcon { size: 11 }
-                    "Add tag"
+                    }
+
+                    // + Add property row with searchable dropdown
+                    if adding_prop() {
+                        div { class: "relative mt-1",
+                            div { class: "flex items-center rounded-md border border-primary/60 bg-background overflow-hidden",
+                                div { class: "w-36 shrink-0 flex items-center gap-1.5 bg-muted/40 px-2 py-1 border-r border-border",
+                                    ListTreeIcon { size: 12, class: "text-muted-foreground shrink-0" }
+                                    input {
+                                        r#type: "text",
+                                        placeholder: "property_name",
+                                        autofocus: true,
+                                        onmounted: move |evt| async move {
+                                            let _ = evt.set_focus(true).await;
+                                        },
+                                        value: "{new_prop_key}",
+                                        class: "w-full bg-transparent text-[12px] text-foreground outline-none",
+                                        oninput: move |e| new_prop_key.set(e.value()),
+                                        onkeydown: {
+                                            let mut commit = commit_new_prop.clone();
+                                            move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter {
+                                                    commit(new_prop_key());
+                                                } else if e.key() == Key::Escape {
+                                                    adding_prop.set(false);
+                                                    new_prop_key.set(String::new());
+                                                }
+                                            }
+                                        },
+                                    }
+                                }
+                                div { class: "flex-1 px-2.5 py-1 text-[12px] text-muted-foreground/60 flex items-center justify-between",
+                                    span { "Empty" }
+                                    button {
+                                        r#type: "button",
+                                        class: "text-muted-foreground hover:text-foreground cursor-pointer",
+                                        onclick: move |_| {
+                                            adding_prop.set(false);
+                                            new_prop_key.set(String::new());
+                                        },
+                                        CloseIcon { size: 11 }
+                                    }
+                                }
+                            }
+
+                            if !suggestions.is_empty() {
+                                div { class: "absolute left-0 top-full mt-1 z-30 w-52 max-h-52 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-lg",
+                                    for sug in suggestions {
+                                        {
+                                            let sug_owned = sug.to_string();
+                                            let mut commit = commit_new_prop.clone();
+                                            rsx! {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground hover:bg-accent cursor-pointer",
+                                                    onclick: move |_| commit(sug_owned.clone()),
+                                                    ListTreeIcon { size: 12, class: "text-muted-foreground shrink-0" }
+                                                    span { "{sug}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        button {
+                            r#type: "button",
+                            class: "mt-1 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors cursor-pointer",
+                            onclick: move |_| adding_prop.set(true),
+                            PlusIcon { size: 12 }
+                            "Add property"
+                        }
+                    }
                 }
             }
         }

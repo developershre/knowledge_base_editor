@@ -30,8 +30,6 @@ pub fn Home() -> Element {
     let active_note = (state.active_note_path)();
     let doc_kind = (state.active_doc_kind)();
     let editable = (state.active_doc_editable)();
-    let tabs = (state.open_tabs)();
-    let active_idx = (state.active_tab_index)();
     let vault = (state.vault)();
 
     let mut tracked_title_path = use_signal(|| Option::<std::path::PathBuf>::None);
@@ -50,8 +48,8 @@ pub fn Home() -> Element {
         title_draft.set(stem);
     }
 
-    let can_go_prev = active_idx > 0;
-    let can_go_next = active_idx + 1 < tabs.len();
+    let can_go_prev = state.can_go_back();
+    let can_go_next = state.can_go_forward();
 
     rsx! {
         div { class: "flex-1 flex min-h-0 overflow-hidden",
@@ -66,32 +64,26 @@ pub fn Home() -> Element {
                     ActivePage::Graph => rsx! { GraphView {} },
                     ActivePage::Canvas => rsx! { CanvasView {} },
                     ActivePage::Workspace => rsx! {
-                        // Obsidian-style slim view header
+                        div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
+                            div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
+                                // Obsidian-style slim view header
                         div { class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
                             div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
                                 div { class: "flex items-center gap-0.5",
                                     button {
                                         r#type: "button",
                                         disabled: !can_go_prev,
-                                        title: "Previous tab",
-                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
-                                        onclick: move |_| {
-                                            if active_idx > 0 {
-                                                state.select_tab(active_idx - 1);
-                                            }
-                                        },
+                                        title: "Navigate back",
+                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default",
+                                        onclick: move |_| state.go_back(),
                                         ArrowLeftIcon { size: 16 }
                                     }
                                     button {
                                         r#type: "button",
                                         disabled: !can_go_next,
-                                        title: "Next tab",
-                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35",
-                                        onclick: move |_| {
-                                            if active_idx + 1 < tabs.len() {
-                                                state.select_tab(active_idx + 1);
-                                            }
-                                        },
+                                        title: "Navigate forward",
+                                        class: "h-7 w-7 rounded inline-flex items-center justify-center hover:bg-accent disabled:opacity-35 cursor-pointer disabled:cursor-default",
+                                        onclick: move |_| state.go_forward(),
                                         ArrowRightIcon { size: 16 }
                                     }
                                 }
@@ -515,6 +507,13 @@ pub fn Home() -> Element {
                                     }
                                 }
                             }
+                            }
+                            }
+                            if (state.graph_split_open)() {
+                                div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden border-l border-border",
+                                    GraphView { split_mode: true }
+                                }
+                            }
                         }
                     },
                 }
@@ -590,7 +589,14 @@ pub fn Home() -> Element {
                         "Toggle Right Panel"
                     }
                     ContextMenuItem {
-                        onclick: move |_| state.active_page.set(ActivePage::Graph),
+                        onclick: move |_| {
+                            if (state.active_page)() == ActivePage::Workspace && (state.active_note_path)().is_some() {
+                                let next = !(state.graph_split_open)();
+                                state.graph_split_open.set(next);
+                            } else {
+                                state.active_page.set(ActivePage::Graph);
+                            }
+                        },
                         "Knowledge Graph"
                     }
                     ContextMenuSeparator {}

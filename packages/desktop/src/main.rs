@@ -51,9 +51,28 @@ pub(crate) fn center_window(window: &DesktopContext, logical_w: f64, logical_h: 
 
 pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
     if hw_accel {
-        "--enable-gpu-rasterization --ignore-gpu-blocklist"
+        "--enable-gpu-rasterization --ignore-gpu-blocklist --in-process-gpu --num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--max-old-space-size=24 --optimize-for-size\" --disk-cache-size=2097152 --media-cache-size=524288 --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins"
     } else {
-        "--disable-gpu --disable-gpu-compositing"
+        "--disable-gpu --disable-gpu-compositing --in-process-gpu --num-raster-threads=1 --enable-low-end-device-mode --renderer-process-limit=1 --disable-site-isolation-trials --js-flags=\"--max-old-space-size=24 --optimize-for-size\" --disk-cache-size=2097152 --media-cache-size=524288 --disable-background-networking --disable-sync --no-pings --disable-default-apps --disable-extensions --disable-features=Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,AutofillServerCommunication,CertificateTransparencyComponentUpdater,SitePerProcess,IsolateOrigins"
+    }
+}
+
+/// Ask the OS to trim unused working-set pages from the desktop process after heavy operations.
+pub(crate) fn trim_process_memory() {
+    #[cfg(target_os = "windows")]
+    {
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn SetProcessWorkingSetSize(
+                h_process: *mut core::ffi::c_void,
+                dw_minimum_working_set_size: usize,
+                dw_maximum_working_set_size: usize,
+            ) -> i32;
+        }
+        unsafe {
+            let proc = GetCurrentProcess();
+            SetProcessWorkingSetSize(proc, usize::MAX, usize::MAX);
+        }
     }
 }
 

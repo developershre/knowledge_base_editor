@@ -221,7 +221,7 @@ pub fn DesktopTitlebar() -> Element {
                     button {
                         r#type: "button",
                         title: "Knowledge Graph",
-                        class: if page == ActivePage::Graph {
+                        class: if page == ActivePage::Graph || (page == ActivePage::Workspace && (state.graph_split_open)()) {
                             "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
                         } else {
                             "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -229,6 +229,9 @@ pub fn DesktopTitlebar() -> Element {
                         onclick: move |_| {
                             if page == ActivePage::Graph {
                                 state.active_page.set(ActivePage::Workspace);
+                            } else if page == ActivePage::Workspace && (state.active_note_path)().is_some() {
+                                let next = !(state.graph_split_open)();
+                                state.graph_split_open.set(next);
                             } else {
                                 state.active_page.set(ActivePage::Graph);
                             }

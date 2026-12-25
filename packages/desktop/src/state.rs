@@ -160,6 +160,9 @@ pub struct WorkspaceState {
     pub find_in_note_query: Signal<String>,
     pub bookmarked_notes: Signal<HashSet<PathBuf>>,
     pub language: Signal<AppLanguage>,
+    pub graph_split_open: Signal<bool>,
+    pub nav_history: Signal<Vec<PathBuf>>,
+    pub nav_index: Signal<Option<usize>>,
 }
 
 impl WorkspaceState {
@@ -317,6 +320,9 @@ impl WorkspaceState {
             find_in_note_query: use_signal(String::new),
             bookmarked_notes: use_signal(HashSet::new),
             language: use_signal(|| initial_lang),
+            graph_split_open: use_signal(|| false),
+            nav_history: use_signal(Vec::new),
+            nav_index: use_signal(|| None),
         };
 
         state
@@ -352,17 +358,16 @@ impl WorkspaceState {
         self.save_app_setting("onboarding_completed", "true");
     }
 
-    /// Return the app's own self-contained vault folder (`data/vault`) so nothing needs to be stored in OS folders.
+    /// Return the app's own self-contained vault folder (`data/vault` in dev, `%LOCALAPPDATA%\Orynthia\vault` when installed).
     pub fn default_workspace_dir() -> PathBuf {
-        let manifest_vault = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("data")
-            .join("vault");
-        if manifest_vault.parent().is_some_and(|p| p.exists()) || cfg!(debug_assertions) {
-            return manifest_vault;
+        if cfg!(debug_assertions) {
+            return PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+                .join("data")
+                .join("vault");
         }
-        PathBuf::from("data").join("vault")
+        installed_app_data_dir().join("vault")
     }
 
     /// Ensure a workspace directory is active, creating and opening the default workspace if needed.
@@ -449,6 +454,8 @@ impl WorkspaceState {
                         } else {
                             self.refresh_tree();
                         }
+                        self.collapse_all_folders();
+                        crate::trim_process_memory();
                         let tags = database.all_tags().unwrap_or_default();
                         let recent = database.recent_notes(5).unwrap_or_default();
                         let stats = database.stats().unwrap_or_default();
@@ -769,6 +776,7 @@ impl WorkspaceState {
                 self.refresh_active_metadata();
             }
             TabItem::Document { rel_path, .. } => {
+                self.push_nav_history(&rel_path);
                 self.open_note_in_current_tab(rel_path);
             }
         }
@@ -800,8 +808,66 @@ impl WorkspaceState {
         self.select_tab(next_idx);
     }
 
+    /// Record a visited note in the Back/Forward navigation history.
+    fn push_nav_history(&mut self, rel_path: &std::path::Path) {
+        let mut history = (self.nav_history)();
+        let curr_idx = (self.nav_index)();
+        if let Some(idx) = curr_idx {
+            if history.get(idx).is_some_and(|p| p == rel_path) {
+                return;
+            }
+            history.truncate(idx + 1);
+        }
+        history.push(rel_path.to_path_buf());
+        if history.len() > 50 {
+            let excess = history.len() - 50;
+            history.drain(0..excess);
+        }
+        let next_idx = history.len() - 1;
+        self.nav_history.set(history);
+        self.nav_index.set(Some(next_idx));
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        matches!((self.nav_index)(), Some(idx) if idx > 0)
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        let len = (self.nav_history)().len();
+        matches!((self.nav_index)(), Some(idx) if idx + 1 < len)
+    }
+
+    pub fn go_back(&mut self) {
+        let Some(idx) = (self.nav_index)() else {
+            return;
+        };
+        if idx == 0 {
+            return;
+        }
+        let target = (self.nav_history)().get(idx - 1).cloned();
+        if let Some(path) = target {
+            self.nav_index.set(Some(idx - 1));
+            self.open_note_with_history(path, false);
+        }
+    }
+
+    pub fn go_forward(&mut self) {
+        let Some(idx) = (self.nav_index)() else {
+            return;
+        };
+        let target = (self.nav_history)().get(idx + 1).cloned();
+        if let Some(path) = target {
+            self.nav_index.set(Some(idx + 1));
+            self.open_note_with_history(path, false);
+        }
+    }
+
     /// Open any supported document (Markdown, YAML, TXT, PDF) in the active tab or reuse existing tab.
     pub fn open_note(&mut self, rel_path: PathBuf) {
+        self.open_note_with_history(rel_path, true);
+    }
+
+    fn open_note_with_history(&mut self, rel_path: PathBuf, record_history: bool) {
         // Never point a tab at a file we cannot actually show: otherwise the
         // strip highlights a document while the workspace falls back to the
         // empty "New tab" screen.
@@ -811,6 +877,10 @@ impl WorkspaceState {
         if !info.root_path.join(&rel_path).is_file() {
             self.notify(format!("File not found: {}", rel_path.display()));
             return;
+        }
+
+        if record_history {
+            self.push_nav_history(&rel_path);
         }
 
         let mut tabs = (self.open_tabs)();
@@ -951,6 +1021,8 @@ impl WorkspaceState {
                         if stem == target_lower
                             || rel == target_lower
                             || rel == format!("{target_lower}.md")
+                            || rel.ends_with(&format!("/{target_lower}.md"))
+                            || rel.ends_with(&format!("/{target_lower}"))
                         {
                             return Some(relative_path.clone());
                         }
@@ -1649,14 +1721,41 @@ impl WorkspaceState {
     }
 }
 
+fn installed_app_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local_app_data).join("Orynthia");
+    }
+    #[cfg(not(target_os = "windows"))]
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        return PathBuf::from(xdg).join("orynthia");
+    } else if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".local").join("share").join("orynthia");
+    }
+    PathBuf::from("data")
+}
+
 pub fn open_app_settings_db() -> Option<VaultDatabase> {
-    let manifest_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("data")
-        .join("orynthia_app.json");
-    if manifest_db.parent().is_some_and(|p| p.exists()) || cfg!(debug_assertions) {
+    if cfg!(debug_assertions) {
+        let manifest_db = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("data")
+            .join("orynthia_app.json");
         return VaultDatabase::open_at(&manifest_db).ok();
     }
-    VaultDatabase::open_at(&PathBuf::from("data").join("orynthia_app.json")).ok()
+    let dir = installed_app_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let target_db = dir.join("orynthia_app.json");
+    if !target_db.exists() {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(exe_dir) = exe.parent() {
+                let bundled_db = exe_dir.join("data").join("orynthia_app.json");
+                if bundled_db.is_file() {
+                    let _ = std::fs::copy(&bundled_db, &target_db);
+                }
+            }
+        }
+    }
+    VaultDatabase::open_at(&target_db).ok()
 }
