@@ -227,9 +227,9 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
         div {
             tabindex: 0,
             class: if dark() {
-                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border rounded-lg"
+                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border"
             } else {
-                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border rounded-lg"
+                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border"
             },
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Escape {
@@ -238,7 +238,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
             },
 
             // Custom Frameless Titlebar & Windows Menu for Settings Window
-            header { class: "h-9 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40",
+            header { class: "h-9 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40 rounded-t-lg",
                 div { class: "flex items-center gap-2 pl-2.5",
                     img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                     span { class: "text-xs font-semibold text-foreground", "{window_title}" }
