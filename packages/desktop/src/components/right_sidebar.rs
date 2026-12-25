@@ -6,8 +6,9 @@ use ui::components::ui::context_menu::{
     ContextMenuTrigger,
 };
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
-use ui::icons::{LinkIcon, LinkOutIcon, ListTreeIcon, NetworkIcon, TagIcon};
+use ui::icons::{LinkIcon, LinkOutIcon, ListTreeIcon, NetworkIcon, SparklesIcon, TagIcon};
 
+use crate::components::AssistantChat;
 use crate::state::{RightPanel, WorkspaceState};
 
 /// Resizable right panel with icon tabs (Backlinks, Outgoing, Properties, Outline) and rounded pill headers.
@@ -105,10 +106,23 @@ pub fn RightSidebar() -> Element {
                         onclick: move |_| state.right_panel.set(RightPanel::Outline),
                         ListTreeIcon { size: 16 }
                     }
+                    button {
+                        r#type: "button",
+                        title: "AI Assistant",
+                        class: if active == RightPanel::Assistant {
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-primary"
+                        } else {
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                        },
+                        onclick: move |_| state.right_panel.set(RightPanel::Assistant),
+                        SparklesIcon { size: 16 }
+                    }
                 }
 
                 // Panel body
-                if active_note.is_none() {
+                if active == RightPanel::Assistant {
+                    AssistantChat { compact: true }
+                } else if active_note.is_none() {
                     div { class: "flex-1 p-4 flex flex-col items-center justify-center text-center gap-2 min-h-0 overflow-hidden",
                         NetworkIcon { size: 18, class: "text-muted-foreground/70" }
                         p { class: "text-sm text-muted-foreground leading-relaxed max-w-48",
@@ -243,6 +257,7 @@ pub fn RightSidebar() -> Element {
                                         }
                                     }
                                 },
+                                RightPanel::Assistant => rsx! {},
                             }
                         }
                     }
@@ -266,6 +281,10 @@ pub fn RightSidebar() -> Element {
                 ContextMenuItem {
                     onclick: move |_| state.right_panel.set(RightPanel::Outline),
                     "Document Outline"
+                }
+                ContextMenuItem {
+                    onclick: move |_| state.right_panel.set(RightPanel::Assistant),
+                    "AI Assistant"
                 }
                 ContextMenuSeparator {}
                 ContextMenuItem {

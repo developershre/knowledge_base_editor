@@ -1,8 +1,17 @@
+pub mod assistant;
 pub mod canvas;
 pub mod document;
 pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
+
+pub use assistant::{
+    AiConfig, AiProviderConfig, ApiProtocol, AssistantError, AssistantScope, ChatMessage,
+    ChatRole, Citation, ContextChunk, VaultCorpusDoc, build_rag_prompt, chunk_document,
+    extract_citations, retrieve_context,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use assistant::{collect_vault_docs, send_chat_request};
 
 pub use canvas::{
     ArrowKind, CanvasColor, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, EdgeSide,

@@ -6,7 +6,7 @@ use ui::components::ui::menubar::{
 };
 use ui::icons::{
     CloseIcon, FolderIcon, MaximizeIcon, MinimizeIcon, MoonIcon, NetworkIcon, PanelLeftIcon,
-    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SunIcon, TagIcon,
+    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, SunIcon, TagIcon,
 };
 
 use crate::state::{ActivePage, LeftPanel, WorkspaceState};
@@ -253,6 +253,23 @@ pub fn DesktopTitlebar() -> Element {
             // Right: Graph, Theme, Right Sidebar Toggle, and Windows Caption Buttons
             div { class: "flex items-center h-full shrink-0",
                 div { class: "flex items-center gap-0.5 px-1.5",
+                    button {
+                        r#type: "button",
+                        title: "AI Assistant (Ctrl+Shift+A)",
+                        class: if page == ActivePage::Assistant {
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary"
+                        } else {
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                        },
+                        onclick: move |_| {
+                            if page == ActivePage::Assistant {
+                                state.active_page.set(ActivePage::Workspace);
+                            } else {
+                                state.active_page.set(ActivePage::Assistant);
+                            }
+                        },
+                        SparklesIcon { size: 16 }
+                    }
                     button {
                         r#type: "button",
                         title: "Knowledge Graph",

@@ -1,6 +1,6 @@
 [package]
 name = "desktop"
-version = "0.1.4"
+version.workspace = true
 edition = "2021"
 description = "Orynthia - Local-first Markdown, Canvas, and Knowledge Graph workspace"
 authors = ["Orynthia Contributors"]

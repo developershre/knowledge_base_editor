@@ -6,11 +6,11 @@ use state::{
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, WorkspaceState,
     MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
 };
-use ui::components::ui::button::{Button, ButtonVariant};
+use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dialog::{
     Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle, DismissBehavior,
 };
-use ui::components::ui::input::Input;
+use ui::components::ui::input::{Input, InputSize};
 use ui::components::ui::label::Label;
 use ui::icons::CloseIcon;
 use views::{open_settings_window, Home, WelcomeView};
@@ -23,6 +23,7 @@ mod views;
 
 pub(crate) const MAIN_CSS: Asset = asset!("/assets/main.css");
 pub(crate) const APP_LOGO: Asset = asset!("/assets/logo.png");
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub(crate) fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
     let img = image::load_from_memory(include_bytes!("../assets/logo.png"))
@@ -382,6 +383,9 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     SettingsEvent::PluginFileRecovery(v) => listener_state.plugin_file_recovery.set(v),
                     SettingsEvent::PluginQuickSwitcher(v) => listener_state.plugin_quick_switcher.set(v),
                     SettingsEvent::PluginTemplates(v) => listener_state.plugin_templates.set(v),
+                    SettingsEvent::AiProvidersUpdated(list) => listener_state.set_ai_providers(list),
+                    SettingsEvent::AiActiveProvider(id) => listener_state.set_active_ai_provider(id),
+                    SettingsEvent::AiMaxChunks(n) => listener_state.set_ai_max_chunks(n),
                     SettingsEvent::RebuildIndex => listener_state.rebuild_database_index(),
                     SettingsEvent::OptimizeDb => listener_state.optimize_databases(),
                 }
@@ -602,6 +606,14 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         e.prevent_default();
                         state.next_tab();
                     }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("a") && shift => {
+                        e.prevent_default();
+                        if (state.active_page)() == state::ActivePage::Assistant {
+                            state.active_page.set(state::ActivePage::Workspace);
+                        } else {
+                            state.active_page.set(state::ActivePage::Assistant);
+                        }
+                    }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
                         e.prevent_default();
                         if (state.active_page)() == state::ActivePage::Graph {
@@ -677,6 +689,8 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     ("find_note", "Find in current note", "Ctrl + F"),
                     ("search_vault", "Search vault", "Ctrl + Shift + F"),
                     ("graph", "Toggle Knowledge Graph", "Ctrl + G"),
+                    ("assistant", "Open AI Assistant", "Ctrl + Shift + A"),
+                    ("assistant_sidebar", "Toggle AI Assistant Sidebar", ""),
                     ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
                     ("toggle_right", "Toggle Right Sidebar", "Ctrl + Shift + \\"),
                     ("toggle_theme", "Toggle Dark / Light theme", ""),
@@ -732,17 +746,18 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         }
                         DialogContent { class: "max-w-md p-0 overflow-hidden",
                             div { class: "flex items-center gap-2 p-3 border-b border-border",
-                                input {
-                                    r#type: "text",
+                                Input {
+                                    size: InputSize::Sm,
                                     placeholder: "Type a command...",
-                                    autofocus: true,
-                                    onmounted: move |evt| async move {
-                                        let _ = evt.set_focus(true).await;
+                                    onmounted: move |evt: MountedEvent| {
+                                        spawn(async move {
+                                            let _ = evt.set_focus(true).await;
+                                        });
                                     },
-                                    class: "flex-1 min-w-0 h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
-                                    value: "{cmd_query}",
-                                    oninput: move |e| {
-                                        cmd_query.set(e.value());
+                                    class: "flex-1 min-w-0 h-8 bg-muted/30",
+                                    value: cmd_query(),
+                                    on_value_change: move |val| {
+                                        cmd_query.set(val);
                                         cmd_selected.set(0);
                                         let _ = document::eval(
                                             "requestAnimationFrame(() => { const el = document.getElementById('cmd-palette-item-0'); if (el) el.scrollIntoView({ block: 'nearest' }); });",
@@ -789,11 +804,12 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                         }
                                     },
                                 }
-                                button {
-                                    r#type: "button",
+                                Button {
+                                    variant: ButtonVariant::Ghost,
+                                    size: ButtonSize::IconSm,
                                     title: "Close (Esc)",
                                     "aria-label": "Close command palette",
-                                    class: "h-8 w-8 shrink-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                                    class: "h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground",
                                     onclick: move |_| {
                                         state.command_palette_open.set(false);
                                         cmd_query.set(String::new());
@@ -1121,6 +1137,13 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
             } else {
                 state.active_page.set(state::ActivePage::Graph);
             }
+        }
+        "assistant" => {
+            state.active_page.set(state::ActivePage::Assistant);
+        }
+        "assistant_sidebar" => {
+            state.right_sidebar_open.set(true);
+            state.right_panel.set(state::RightPanel::Assistant);
         }
         "toggle_left" => {
             state.left_sidebar_open.set(!(state.left_sidebar_open)());

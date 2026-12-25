@@ -122,6 +122,7 @@ pub fn Input(
     #[props(default)] onblur: Option<EventHandler<FocusEvent>>,
     #[props(default)] oncompositionstart: Option<EventHandler<CompositionEvent>>,
     #[props(default)] oncompositionend: Option<EventHandler<CompositionEvent>>,
+    #[props(default)] onmounted: Option<EventHandler<MountedEvent>>,
     #[props(extends = GlobalAttributes, extends = input)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut composing = use_signal(|| false);
@@ -174,6 +175,11 @@ pub fn Input(
         oncompositionend: move |event: CompositionEvent| {
           composing.set(false);
           if let Some(handler) = oncompositionend {
+            handler.call(event);
+          }
+        },
+        onmounted: move |event: MountedEvent| {
+          if let Some(handler) = onmounted {
             handler.call(event);
           }
         },

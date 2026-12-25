@@ -10,6 +10,7 @@ pub fn StatusBar() -> Element {
         ActivePage::Workspace => "Workspace",
         ActivePage::Graph => "Graph",
         ActivePage::Canvas => "Canvas Studio",
+        ActivePage::Assistant => "AI Assistant",
     };
     let theme_label = if (state.dark_mode)() { "Dark" } else { "Light" };
     let content = (state.active_note_content)();

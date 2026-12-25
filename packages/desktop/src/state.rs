@@ -1,8 +1,12 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use mindvault_core::{replace_block_raw, DocumentKind, VaultInfo, VaultManager, VaultNode};
+use mindvault_core::{
+    build_rag_prompt, collect_vault_docs, extract_citations, replace_block_raw, retrieve_context,
+    send_chat_request, AiConfig, AiProviderConfig, AssistantScope, ChatMessage, DocumentKind,
+    VaultInfo, VaultManager, VaultNode,
+};
 use mindvault_storage::{
     BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
     VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
@@ -43,6 +47,9 @@ pub enum SettingsEvent {
     PluginFileRecovery(bool),
     PluginQuickSwitcher(bool),
     PluginTemplates(bool),
+    AiProvidersUpdated(Vec<AiProviderConfig>),
+    AiActiveProvider(Option<String>),
+    AiMaxChunks(usize),
     RebuildIndex,
     OptimizeDb,
 }
@@ -60,6 +67,7 @@ pub enum ActivePage {
     Workspace,
     Graph,
     Canvas,
+    Assistant,
 }
 
 /// Editor presentation mode for the central workspace.
@@ -91,6 +99,7 @@ pub enum RightPanel {
     Outgoing,
     Properties,
     Outline,
+    Assistant,
 }
 
 /// Represents a single tab in the Obsidian-style tab bar.
@@ -198,6 +207,16 @@ pub struct WorkspaceState {
     pub plugin_file_recovery: Signal<bool>,
     pub plugin_quick_switcher: Signal<bool>,
     pub plugin_templates: Signal<bool>,
+
+    // AI Knowledge Assistant config & session state (fully user-defined providers)
+    pub ai_providers: Signal<Vec<AiProviderConfig>>,
+    pub ai_active_provider_id: Signal<Option<String>>,
+    pub ai_max_chunks: Signal<usize>,
+    pub assistant_messages: Signal<Vec<ChatMessage>>,
+    pub assistant_scope: Signal<AssistantScope>,
+    pub assistant_loading: Signal<bool>,
+    pub assistant_error: Signal<Option<String>>,
+    pub assistant_draft: Signal<String>,
 }
 
 impl WorkspaceState {
@@ -294,6 +313,23 @@ impl WorkspaceState {
         let init_plug_recovery = read_bool("plugin_file_recovery", true);
         let init_plug_switcher = read_bool("plugin_quick_switcher", true);
         let init_plug_templates = read_bool("plugin_templates", true);
+
+        let init_ai_providers: Vec<AiProviderConfig> = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("ai_providers").ok().flatten())
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let init_ai_active_id: Option<String> = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("ai_active_provider_id").ok().flatten())
+            .filter(|id| !id.is_empty() && init_ai_providers.iter().any(|p| p.id == *id))
+            .or_else(|| init_ai_providers.first().map(|p| p.id.clone()));
+        let init_ai_max_chunks = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("ai_max_chunks").ok().flatten())
+            .and_then(|v| v.parse::<usize>().ok())
+            .map(|n| n.clamp(2, 24))
+            .unwrap_or(8);
 
         let initial_lang = app_db
             .as_ref()
@@ -395,6 +431,14 @@ impl WorkspaceState {
             plugin_file_recovery: use_signal(|| init_plug_recovery),
             plugin_quick_switcher: use_signal(|| init_plug_switcher),
             plugin_templates: use_signal(|| init_plug_templates),
+            ai_providers: use_signal(|| init_ai_providers),
+            ai_active_provider_id: use_signal(|| init_ai_active_id),
+            ai_max_chunks: use_signal(|| init_ai_max_chunks),
+            assistant_messages: use_signal(Vec::new),
+            assistant_scope: use_signal(AssistantScope::default),
+            assistant_loading: use_signal(|| false),
+            assistant_error: use_signal(|| None),
+            assistant_draft: use_signal(String::new),
         }
     }
 
@@ -2127,6 +2171,196 @@ impl WorkspaceState {
         self.refresh_tree();
         self.refresh_active_metadata();
         true
+    }
+
+    /// Return the currently selected user-defined AI provider, if any.
+    pub fn active_ai_provider(&self) -> Option<AiProviderConfig> {
+        let providers = (self.ai_providers)();
+        let active_id = (self.ai_active_provider_id)();
+        active_id
+            .as_deref()
+            .and_then(|id| providers.iter().find(|p| p.id == id).cloned())
+            .or_else(|| providers.into_iter().next())
+    }
+
+    /// Return the active AI request configuration, if the user has added a provider.
+    pub fn active_ai_config(&self) -> Option<AiConfig> {
+        self.active_ai_provider().map(|provider| AiConfig {
+            provider,
+            max_chunks: (self.ai_max_chunks)().clamp(2, 24),
+        })
+    }
+
+    pub fn set_ai_providers(&mut self, providers: Vec<AiProviderConfig>) {
+        if let Ok(json) = serde_json::to_string(&providers) {
+            self.save_app_setting("ai_providers", &json);
+        }
+        let current_active = (self.ai_active_provider_id)();
+        let valid_active = current_active
+            .filter(|id| providers.iter().any(|p| p.id == *id))
+            .or_else(|| providers.first().map(|p| p.id.clone()));
+        self.ai_providers.set(providers);
+        self.set_active_ai_provider(valid_active);
+    }
+
+    pub fn set_active_ai_provider(&mut self, id: Option<String>) {
+        self.save_app_setting("ai_active_provider_id", id.as_deref().unwrap_or(""));
+        self.ai_active_provider_id.set(id);
+    }
+
+    pub fn set_ai_max_chunks(&mut self, chunks: usize) {
+        let clamped = chunks.clamp(2, 24);
+        self.ai_max_chunks.set(clamped);
+        self.save_app_setting("ai_max_chunks", &clamped.to_string());
+    }
+
+    pub fn clear_assistant_chat(&mut self) {
+        self.assistant_messages.set(Vec::new());
+        self.assistant_error.set(None);
+    }
+
+    /// Ask the vault-grounded AI assistant a question using RAG over the current vault scope.
+    pub fn ask_assistant(&mut self, raw_prompt: String) {
+        let prompt = raw_prompt.trim().to_string();
+        if prompt.is_empty() || (self.assistant_loading)() {
+            return;
+        }
+        let Some(vault) = (self.vault)() else {
+            self.assistant_error
+                .set(Some("Open a vault before asking the assistant.".to_string()));
+            return;
+        };
+        let Some(config) = self.active_ai_config() else {
+            self.assistant_error.set(Some(
+                "No AI provider configured yet. Add one in Settings → AI Assistant.".to_string(),
+            ));
+            return;
+        };
+        if let Some(problem) = config.provider.validation_error() {
+            self.assistant_error.set(Some(problem));
+            return;
+        }
+
+        let scope = (self.assistant_scope)();
+        let tree = (self.vault_tree)();
+        let active_path = (self.active_note_path)();
+        let active_content = (self.active_note_content)();
+        let db = (self.db)();
+
+        let mut tags_by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        let mut links_by_path: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        if let Some(ref database) = db {
+            if let Ok(notes) = database.list_notes() {
+                for note in notes {
+                    if let Ok(tags) = database.tags_for(&note.file_path) {
+                        if !tags.is_empty() {
+                            tags_by_path.insert(note.file_path.clone(), tags);
+                        }
+                    }
+                    if let Ok(links) = database.outgoing_links_for(&note.file_path) {
+                        if !links.is_empty() {
+                            let targets = links.into_iter().map(|l| l.target_text).collect();
+                            links_by_path.insert(note.file_path, targets);
+                        }
+                    }
+                }
+            }
+        }
+
+        self.assistant_draft.set(String::new());
+        self.assistant_error.set(None);
+        self.assistant_loading.set(true);
+
+        let mut history = (self.assistant_messages)();
+        history.push(ChatMessage::user(prompt.clone()));
+        self.assistant_messages.set(history.clone());
+
+        let mut messages_sig = self.assistant_messages;
+        let mut loading_sig = self.assistant_loading;
+        let mut error_sig = self.assistant_error;
+
+        spawn(async move {
+            let docs = tokio::task::spawn_blocking(move || {
+                collect_vault_docs(
+                    &vault.root_path,
+                    &tree,
+                    active_path.as_deref(),
+                    &active_content,
+                    scope,
+                    &tags_by_path,
+                    &links_by_path,
+                )
+            })
+            .await
+            .unwrap_or_default();
+
+            let total_docs = docs.len();
+            let (chunks, fallback_citations) = retrieve_context(&docs, &prompt, config.max_chunks);
+            let system_prompt = build_rag_prompt(&vault.name, scope, total_docs, &chunks);
+            let effective_model = config.provider.effective_model().to_string();
+            let provider_name = config.provider.display_name().to_string();
+
+            match send_chat_request(&config, &system_prompt, &history).await {
+                Ok(answer) => {
+                    let citations = extract_citations(&answer, &fallback_citations);
+                    messages_sig.write().push(ChatMessage::assistant(
+                        answer,
+                        citations,
+                        provider_name,
+                        effective_model,
+                    ));
+                }
+                Err(err) => {
+                    error_sig.set(Some(err.to_string()));
+                }
+            }
+            loading_sig.set(false);
+        });
+    }
+
+    /// Save an assistant answer as a new Markdown note inside the active vault.
+    pub fn save_assistant_reply_as_note(&mut self, content: String) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        let (y, m, d) = current_utc_ymd();
+        let base_title = format!("AI Summary {y:04}-{m:02}-{d:02}");
+        let folder = {
+            let raw = (self.new_note_folder)().trim().to_string();
+            if raw.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(raw))
+            }
+        };
+
+        let mut candidate = base_title.clone();
+        let mut counter = 2usize;
+        let rel_path = loop {
+            match VaultManager::create_note(&info.root_path, folder.as_deref(), &candidate) {
+                Ok(p) => break Some(p),
+                Err(_) if counter <= 50 => {
+                    candidate = format!("{base_title} {counter}");
+                    counter += 1;
+                }
+                Err(err) => {
+                    self.notify(format!("Could not save note: {err}"));
+                    break None;
+                }
+            }
+        };
+
+        if let Some(rel) = rel_path {
+            let full_content = format!("# {candidate}\n\n{content}\n");
+            let _ = VaultManager::save_note(&info.root_path, &rel, &full_content);
+            if let Some(database) = (self.db)() {
+                let _ = database.rebuild_index(&info.root_path);
+                self.vault_stats.set(database.stats().unwrap_or_default());
+            }
+            self.refresh_tree();
+            self.open_note(rel);
+            self.notify(format!("Saved reply as {candidate}"));
+        }
     }
 }
 

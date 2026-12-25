@@ -1,6 +1,6 @@
 use dioxus::desktop::{use_window, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
-use mindvault_core::VaultInfo;
+use mindvault_core::{AiProviderConfig, ApiProtocol, VaultInfo};
 use mindvault_storage::{VaultDatabase, VaultStats};
 use tokio::sync::mpsc::UnboundedSender;
 use ui::components::ui::badge::{Badge, BadgeVariant};
@@ -22,8 +22,8 @@ use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollA
 use ui::components::ui::switch::Switch;
 use ui::icons::{
     CheckIcon, ChevronDownIcon, CommandIcon, CopyIcon, FilePlusIcon, FolderOpenIcon, GridIcon,
-    InfoIcon, LinkIcon, NetworkIcon, PanelLeftIcon, RestoreIcon, SearchIcon, SettingsIcon, SunIcon,
-    TagIcon,
+    InfoIcon, LinkIcon, NetworkIcon, PanelLeftIcon, RestoreIcon, SearchIcon, SettingsIcon,
+    SparklesIcon, SunIcon, TagIcon,
 };
 
 use crate::components::titlebar::WindowCaptionControls;
@@ -38,6 +38,7 @@ enum SettingsSection {
     Editor,
     FilesAndLinks,
     Hotkeys,
+    Assistant,
     Performance,
     CorePlugins,
     About,
@@ -52,13 +53,14 @@ enum SettingsSection {
 }
 
 impl SettingsSection {
-    const OPTIONS: [Self; 9] = [
+    const OPTIONS: [Self; 10] = [
         Self::General,
         Self::Appearance,
         Self::Interface,
         Self::Editor,
         Self::FilesAndLinks,
         Self::Hotkeys,
+        Self::Assistant,
         Self::Performance,
         Self::CorePlugins,
         Self::About,
@@ -82,6 +84,7 @@ impl SettingsSection {
             Self::Editor => "Editor",
             Self::FilesAndLinks => "Files and links",
             Self::Hotkeys => "Hotkeys",
+            Self::Assistant => "AI Assistant",
             Self::Performance => "Performance",
             Self::CorePlugins => "Core plugins",
             Self::About => "About",
@@ -239,6 +242,40 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let mut plug_switcher = use_signal(|| read_bool("plugin_quick_switcher", true));
     let mut plug_templates = use_signal(|| read_bool("plugin_templates", true));
 
+    let init_providers: Vec<AiProviderConfig> = props
+        .app_db
+        .as_ref()
+        .and_then(|d| d.get_setting("ai_providers").ok().flatten())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let init_active_id: Option<String> = props
+        .app_db
+        .as_ref()
+        .and_then(|d| d.get_setting("ai_active_provider_id").ok().flatten())
+        .filter(|id| !id.is_empty() && init_providers.iter().any(|p| p.id == *id))
+        .or_else(|| init_providers.first().map(|p| p.id.clone()));
+
+    let mut ai_providers = use_signal(|| init_providers);
+    let mut ai_active_id = use_signal(|| init_active_id);
+    let mut ai_form_open = use_signal(|| false);
+    let mut ai_editing_id = use_signal(|| Option::<String>::None);
+    let mut ai_form_name = use_signal(String::new);
+    let mut ai_form_protocol = use_signal(ApiProtocol::default);
+    let mut ai_form_base_url = use_signal(String::new);
+    let mut ai_form_model = use_signal(String::new);
+    let mut ai_form_api_key = use_signal(String::new);
+    let mut ai_form_requires_key = use_signal(|| true);
+    let mut ai_form_error = use_signal(|| Option::<String>::None);
+    let mut ai_max_chunks = use_signal(|| {
+        props
+            .app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("ai_max_chunks").ok().flatten())
+            .and_then(|v| v.parse::<usize>().ok())
+            .map(|n| n.clamp(2, 24))
+            .unwrap_or(8)
+    });
+
     let win_center = use_window();
     let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     if !did_center.get() {
@@ -324,9 +361,9 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
         div {
             tabindex: 0,
             class: if dark() {
-                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border"
+                "dark h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border border-border"
             } else {
-                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border"
+                "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border border-border"
             },
             onkeydown: move |e: KeyboardEvent| {
                 if crate::is_devtools_shortcut(&e) {
@@ -340,7 +377,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
             },
 
             // Custom Frameless Titlebar & Windows Menu for Settings Window
-            header { class: "h-9 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40 rounded-t-lg",
+            header { class: "h-9 w-full shrink-0 bg-muted/40 border-b border-border flex items-center justify-between select-none z-40",
                 div { class: "flex items-center gap-2 pl-2.5",
                     img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-4 w-4 rounded-sm" }
                     span { class: "text-xs font-semibold text-foreground", "{window_title}" }
@@ -493,7 +530,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
-                                                    div { class: "text-sm font-medium", "Orynthia Version 0.1.0" }
+                                                    div { class: "text-sm font-medium", "Orynthia Version {crate::APP_VERSION}" }
                                                     div { class: "text-xs text-muted-foreground",
                                                         "Rust · Dioxus 0.7 · Tailwind CSS v4 · .oryntia JSON"
                                                     }
@@ -1341,6 +1378,368 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                             }
                                         }
                                     },
+                                    SettingsSection::Assistant => {
+                                        let providers = ai_providers();
+                                        let active_id = ai_active_id();
+                                        let tx_save = props.tx.clone();
+                                        let db_save = props.app_db.clone();
+                                        rsx! {
+                                            div { class: "space-y-4",
+                                                // Saved user-defined providers
+                                                div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                                    div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                        div { class: "space-y-0.5",
+                                                            div { class: "text-sm font-medium", "Your AI Providers" }
+                                                            div { class: "text-xs text-muted-foreground",
+                                                                "Add any cloud or local endpoint (OpenAI-compatible, Gemini API, or Anthropic API). Stored locally in app settings."
+                                                            }
+                                                        }
+                                                        Button {
+                                                            variant: ButtonVariant::Primary,
+                                                            size: ButtonSize::Sm,
+                                                            class: "h-7 px-2.5 text-xs shrink-0",
+                                                            onclick: move |_| {
+                                                                ai_editing_id.set(None);
+                                                                ai_form_name.set(String::new());
+                                                                ai_form_protocol.set(ApiProtocol::OpenAiCompatible);
+                                                                ai_form_base_url.set(String::new());
+                                                                ai_form_model.set(String::new());
+                                                                ai_form_api_key.set(String::new());
+                                                                ai_form_requires_key.set(true);
+                                                                ai_form_error.set(None);
+                                                                ai_form_open.set(true);
+                                                            },
+                                                            "+ Add Provider"
+                                                        }
+                                                    }
+
+                                                    if providers.is_empty() && !ai_form_open() {
+                                                        div { class: "px-4 py-6 text-center space-y-1",
+                                                            div { class: "text-xs font-medium text-foreground",
+                                                                "No AI providers added yet"
+                                                            }
+                                                            div { class: "text-xs text-muted-foreground",
+                                                                "Click \"+ Add Provider\" to connect your preferred model, proxy, or local server."
+                                                            }
+                                                        }
+                                                    } else {
+                                                        for item in providers {
+                                                            {
+                                                                let item_id = item.id.clone();
+                                                                let use_id = item.id.clone();
+                                                                let edit_item = item.clone();
+                                                                let del_id = item.id.clone();
+                                                                let is_active = active_id.as_deref() == Some(item_id.as_str());
+                                                                let tx_use = props.tx.clone();
+                                                                let db_use = props.app_db.clone();
+                                                                let tx_del = props.tx.clone();
+                                                                let db_del = props.app_db.clone();
+                                                                rsx! {
+                                                                    div { class: "px-4 py-3 flex items-center justify-between gap-3",
+                                                                        div { class: "min-w-0 space-y-0.5",
+                                                                            div { class: "flex items-center gap-2",
+                                                                                span { class: "text-sm font-medium text-foreground truncate",
+                                                                                    "{item.display_name()}"
+                                                                                }
+                                                                                Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0",
+                                                                                    "{item.protocol.label()}"
+                                                                                }
+                                                                                if is_active {
+                                                                                    Badge { variant: BadgeVariant::Default, class: "text-[10px] px-1.5 py-0",
+                                                                                        "Active"
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                            div { class: "text-xs text-muted-foreground font-mono truncate",
+                                                                                "{item.effective_model()} · {item.effective_base_url()}"
+                                                                            }
+                                                                        }
+                                                                        div { class: "flex items-center gap-1.5 shrink-0",
+                                                                            if !is_active {
+                                                                                Button {
+                                                                                    variant: ButtonVariant::Outline,
+                                                                                    size: ButtonSize::Sm,
+                                                                                    class: "h-7 px-2 text-xs",
+                                                                                    onclick: move |_| {
+                                                                                        let chosen = Some(use_id.clone());
+                                                                                        ai_active_id.set(chosen.clone());
+                                                                                        if let Some(ref db) = db_use {
+                                                                                            let _ = db.set_setting("ai_active_provider_id", &use_id);
+                                                                                        }
+                                                                                        let _ = tx_use.send(SettingsEvent::AiActiveProvider(chosen));
+                                                                                    },
+                                                                                    "Use"
+                                                                                }
+                                                                            }
+                                                                            Button {
+                                                                                variant: ButtonVariant::Ghost,
+                                                                                size: ButtonSize::Sm,
+                                                                                class: "h-7 px-2 text-xs",
+                                                                                onclick: move |_| {
+                                                                                    ai_editing_id.set(Some(edit_item.id.clone()));
+                                                                                    ai_form_name.set(edit_item.name.clone());
+                                                                                    ai_form_protocol.set(edit_item.protocol);
+                                                                                    ai_form_base_url.set(edit_item.base_url.clone());
+                                                                                    ai_form_model.set(edit_item.model.clone());
+                                                                                    ai_form_api_key.set(edit_item.api_key.clone());
+                                                                                    ai_form_requires_key.set(edit_item.requires_api_key);
+                                                                                    ai_form_error.set(None);
+                                                                                    ai_form_open.set(true);
+                                                                                },
+                                                                                "Edit"
+                                                                            }
+                                                                            Button {
+                                                                                variant: ButtonVariant::Ghost,
+                                                                                size: ButtonSize::Sm,
+                                                                                class: "h-7 px-2 text-xs text-destructive",
+                                                                                onclick: move |_| {
+                                                                                    let mut next = ai_providers();
+                                                                                    next.retain(|p| p.id != del_id);
+                                                                                    let next_active = ai_active_id()
+                                                                                        .filter(|id| next.iter().any(|p| p.id == *id))
+                                                                                        .or_else(|| next.first().map(|p| p.id.clone()));
+                                                                                    if let Some(ref db) = db_del {
+                                                                                        if let Ok(json) = serde_json::to_string(&next) {
+                                                                                            let _ = db.set_setting("ai_providers", &json);
+                                                                                        }
+                                                                                        let _ = db.set_setting(
+                                                                                            "ai_active_provider_id",
+                                                                                            next_active.as_deref().unwrap_or(""),
+                                                                                        );
+                                                                                    }
+                                                                                    ai_providers.set(next.clone());
+                                                                                    ai_active_id.set(next_active.clone());
+                                                                                    let _ = tx_del.send(SettingsEvent::AiProvidersUpdated(next));
+                                                                                    let _ = tx_del.send(SettingsEvent::AiActiveProvider(next_active));
+                                                                                    if ai_editing_id().as_deref() == Some(del_id.as_str()) {
+                                                                                        ai_form_open.set(false);
+                                                                                        ai_editing_id.set(None);
+                                                                                    }
+                                                                                },
+                                                                                "Delete"
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Add / Edit custom provider form
+                                                if ai_form_open() {
+                                                    div { class: "rounded-lg border border-primary/40 bg-card/60 p-4 space-y-3",
+                                                        div { class: "flex items-center justify-between gap-2",
+                                                            div { class: "text-sm font-semibold text-foreground",
+                                                                if ai_editing_id().is_some() { "Edit Provider" } else { "Add Provider" }
+                                                            }
+                                                            div { class: "text-[11px] text-muted-foreground",
+                                                                "All values are defined by you"
+                                                            }
+                                                        }
+
+                                                        div { class: "space-y-1",
+                                                            div { class: "text-xs font-medium text-foreground", "Display Name" }
+                                                            Input {
+                                                                value: ai_form_name(),
+                                                                placeholder: "e.g. OpenRouter, Local Ollama, Work GPT",
+                                                                class: "h-8 text-xs",
+                                                                on_value_change: move |v| ai_form_name.set(v),
+                                                            }
+                                                        }
+
+                                                        div { class: "space-y-1.5",
+                                                            div { class: "text-xs font-medium text-foreground", "API Protocol" }
+                                                            div { class: "flex items-center gap-1.5 flex-wrap",
+                                                                for proto in ApiProtocol::ALL {
+                                                                    Button {
+                                                                        variant: if ai_form_protocol() == proto { ButtonVariant::Primary } else { ButtonVariant::Outline },
+                                                                        size: ButtonSize::Sm,
+                                                                        class: "h-7 px-2.5 text-xs",
+                                                                        onclick: move |_| ai_form_protocol.set(proto),
+                                                                        "{proto.label()}"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        div { class: "space-y-1",
+                                                            div { class: "text-xs font-medium text-foreground", "Base URL" }
+                                                            Input {
+                                                                value: ai_form_base_url(),
+                                                                placeholder: ai_form_protocol().base_url_placeholder().to_string(),
+                                                                class: "h-8 text-xs font-mono",
+                                                                on_value_change: move |v| ai_form_base_url.set(v),
+                                                            }
+                                                        }
+
+                                                        div { class: "space-y-1",
+                                                            div { class: "text-xs font-medium text-foreground", "Model" }
+                                                            Input {
+                                                                value: ai_form_model(),
+                                                                placeholder: ai_form_protocol().model_placeholder().to_string(),
+                                                                class: "h-8 text-xs font-mono",
+                                                                on_value_change: move |v| ai_form_model.set(v),
+                                                            }
+                                                        }
+
+                                                        div { class: "flex items-center justify-between gap-4 pt-0.5",
+                                                            div { class: "space-y-0.5",
+                                                                div { class: "text-xs font-medium text-foreground", "Requires API Key" }
+                                                                div { class: "text-[11px] text-muted-foreground",
+                                                                    "Turn off for keyless local servers (e.g. Ollama, LM Studio, vLLM)."
+                                                                }
+                                                            }
+                                                            Switch {
+                                                                checked: ai_form_requires_key(),
+                                                                on_checked_change: move |v: bool| ai_form_requires_key.set(v),
+                                                            }
+                                                        }
+
+                                                        div { class: "space-y-1",
+                                                            div { class: "text-xs font-medium text-foreground",
+                                                                if ai_form_requires_key() { "API Key" } else { "API Key (Optional)" }
+                                                            }
+                                                            Input {
+                                                                r#type: "password",
+                                                                value: ai_form_api_key(),
+                                                                placeholder: "Paste API key...",
+                                                                class: "h-8 text-xs font-mono",
+                                                                on_value_change: move |v| ai_form_api_key.set(v),
+                                                            }
+                                                        }
+
+                                                        if let Some(err) = ai_form_error() {
+                                                            div { class: "text-xs text-destructive", "{err}" }
+                                                        }
+
+                                                        div { class: "flex items-center justify-end gap-2 pt-1",
+                                                            Button {
+                                                                variant: ButtonVariant::Outline,
+                                                                size: ButtonSize::Sm,
+                                                                class: "h-7 px-3 text-xs",
+                                                                onclick: move |_| {
+                                                                    ai_form_open.set(false);
+                                                                    ai_editing_id.set(None);
+                                                                    ai_form_error.set(None);
+                                                                },
+                                                                "Cancel"
+                                                            }
+                                                            Button {
+                                                                variant: ButtonVariant::Primary,
+                                                                size: ButtonSize::Sm,
+                                                                class: "h-7 px-3 text-xs",
+                                                                onclick: move |_| {
+                                                                    let name = ai_form_name().trim().to_string();
+                                                                    let base_url = ai_form_base_url().trim().trim_end_matches('/').to_string();
+                                                                    let model = ai_form_model().trim().to_string();
+                                                                    let api_key = ai_form_api_key().trim().to_string();
+                                                                    let requires_api_key = ai_form_requires_key();
+                                                                    if name.is_empty() {
+                                                                        ai_form_error.set(Some("Enter a display name for this provider.".to_string()));
+                                                                        return;
+                                                                    }
+                                                                    if base_url.is_empty() {
+                                                                        ai_form_error.set(Some("Enter the provider base URL.".to_string()));
+                                                                        return;
+                                                                    }
+                                                                    if model.is_empty() {
+                                                                        ai_form_error.set(Some("Enter the model name to use.".to_string()));
+                                                                        return;
+                                                                    }
+                                                                    if requires_api_key && api_key.is_empty() {
+                                                                        ai_form_error.set(Some("Enter an API key or disable \"Requires API Key\".".to_string()));
+                                                                        return;
+                                                                    }
+
+                                                                    let mut list = ai_providers();
+                                                                    let editing = ai_editing_id();
+                                                                    let saved_id = match editing {
+                                                                        Some(id) => {
+                                                                            if let Some(existing) = list.iter_mut().find(|p| p.id == id) {
+                                                                                existing.name = name;
+                                                                                existing.protocol = ai_form_protocol();
+                                                                                existing.base_url = base_url;
+                                                                                existing.model = model;
+                                                                                existing.api_key = api_key;
+                                                                                existing.requires_api_key = requires_api_key;
+                                                                            }
+                                                                            id
+                                                                        }
+                                                                        None => {
+                                                                            let secs = std::time::SystemTime::now()
+                                                                                .duration_since(std::time::UNIX_EPOCH)
+                                                                                .map(|d| d.as_millis())
+                                                                                .unwrap_or(0);
+                                                                            let id = format!("provider-{secs}");
+                                                                            list.push(AiProviderConfig {
+                                                                                id: id.clone(),
+                                                                                name,
+                                                                                protocol: ai_form_protocol(),
+                                                                                base_url,
+                                                                                model,
+                                                                                api_key,
+                                                                                requires_api_key,
+                                                                            });
+                                                                            id
+                                                                        }
+                                                                    };
+
+                                                                    let next_active = Some(saved_id);
+                                                                    if let Some(ref db) = db_save {
+                                                                        if let Ok(json) = serde_json::to_string(&list) {
+                                                                            let _ = db.set_setting("ai_providers", &json);
+                                                                        }
+                                                                        let _ = db.set_setting(
+                                                                            "ai_active_provider_id",
+                                                                            next_active.as_deref().unwrap_or(""),
+                                                                        );
+                                                                    }
+                                                                    ai_providers.set(list.clone());
+                                                                    ai_active_id.set(next_active.clone());
+                                                                    let _ = tx_save.send(SettingsEvent::AiProvidersUpdated(list));
+                                                                    let _ = tx_save.send(SettingsEvent::AiActiveProvider(next_active));
+                                                                    ai_form_open.set(false);
+                                                                    ai_editing_id.set(None);
+                                                                    ai_form_error.set(None);
+                                                                },
+                                                                "Save Provider"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // RAG context chunk setting
+                                                div { class: "rounded-lg border border-border/80 bg-card/40 px-4 py-3 flex items-center justify-between gap-4",
+                                                    div { class: "space-y-0.5",
+                                                        div { class: "text-sm font-medium", "Context Chunks" }
+                                                        div { class: "text-xs text-muted-foreground",
+                                                            "Maximum ranked vault excerpts sent per question (RAG)."
+                                                        }
+                                                    }
+                                                    div { class: "flex items-center gap-1",
+                                                        for n in [4usize, 8, 12, 16] {
+                                                            {
+                                                                let tx_n = props.tx.clone();
+                                                                rsx! {
+                                                                    Button {
+                                                                        variant: if ai_max_chunks() == n { ButtonVariant::Primary } else { ButtonVariant::Outline },
+                                                                        size: ButtonSize::Sm,
+                                                                        class: "h-7 px-2 text-xs",
+                                                                        onclick: move |_| {
+                                                                            ai_max_chunks.set(n);
+                                                                            let _ = tx_n.send(SettingsEvent::AiMaxChunks(n));
+                                                                        },
+                                                                        "{n}"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     SettingsSection::About => rsx! {
                                         div { class: "rounded-lg border border-border/80 bg-card/40 p-5 space-y-3",
                                             div { class: "flex items-center gap-3",
@@ -1456,6 +1855,7 @@ fn section_icon(section: SettingsSection) -> Element {
         SettingsSection::Performance => rsx! { NetworkIcon { size: 15 } },
         SettingsSection::FilesAndLinks => rsx! { FolderOpenIcon { size: 15 } },
         SettingsSection::Hotkeys => rsx! { CommandIcon { size: 15 } },
+        SettingsSection::Assistant => rsx! { SparklesIcon { size: 15 } },
         SettingsSection::CorePlugins => rsx! { TagIcon { size: 15 } },
         SettingsSection::About => rsx! { InfoIcon { size: 15 } },
         SettingsSection::PluginBacklinks => rsx! { LinkIcon { size: 15 } },

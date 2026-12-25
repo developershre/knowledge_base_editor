@@ -575,15 +575,15 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         div {
                             style: "padding-left: {indent_px}px;",
                             class: "pr-2 py-2",
-                            input {
-                                r#type: "text",
-                                autofocus: true,
-                                onmounted: move |evt| async move {
-                                    let _ = evt.set_focus(true).await;
+                            Input {
+                                onmounted: move |evt: MountedEvent| {
+                                    spawn(async move {
+                                        let _ = evt.set_focus(true).await;
+                                    });
                                 },
-                                class: "w-full rounded-md bg-background px-2 py-1 text-sm text-foreground ring-1 ring-primary outline-none",
-                                value: "{rename_draft}",
-                                oninput: move |e| rename_draft.set(e.value()),
+                                class: "h-7 px-2 py-1 text-sm ring-1 ring-primary",
+                                value: rename_draft(),
+                                on_value_change: move |val| rename_draft.set(val),
                                 onkeydown: move |e: KeyboardEvent| {
                                     if e.key() == Key::Enter {
                                         state.rename_folder(folder_rename_path.clone(), rename_draft());
@@ -784,12 +784,15 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                     div {
                         style: "padding-left: {indent_px + 14}px;",
                         class: "pr-2 py-0.5",
-                        input {
-                            r#type: "text",
-                            autofocus: true,
-                            class: "w-full rounded-md bg-background px-2 py-1 text-sm text-foreground ring-1 ring-primary outline-none",
-                            value: "{rename_draft}",
-                            oninput: move |e| rename_draft.set(e.value()),
+                        Input {
+                            onmounted: move |evt: MountedEvent| {
+                                spawn(async move {
+                                    let _ = evt.set_focus(true).await;
+                                });
+                            },
+                            class: "h-7 px-2 py-1 text-sm ring-1 ring-primary",
+                            value: rename_draft(),
+                            on_value_change: move |val| rename_draft.set(val),
                             onkeydown: move |e: KeyboardEvent| {
                                 if e.key() == Key::Enter {
                                     state.rename_document_at(rename_path.clone(), rename_draft());

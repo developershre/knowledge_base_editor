@@ -2,6 +2,7 @@ use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use mindvault_core::DocumentKind;
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::input::{Input, InputSize, InputVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
     ContextMenuTrigger,
@@ -16,7 +17,7 @@ use ui::icons::{
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::i18n::strings;
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
-use crate::views::{open_settings_window, CanvasView, GraphView};
+use crate::views::{open_settings_window, AssistantView, CanvasView, GraphView};
 
 /// Primary Obsidian-inspired MindVault workspace view.
 #[component]
@@ -62,6 +63,7 @@ pub fn Home() -> Element {
                     match page {
                     ActivePage::Graph => rsx! { GraphView {} },
                     ActivePage::Canvas => rsx! { CanvasView {} },
+                    ActivePage::Assistant => rsx! { AssistantView {} },
                     ActivePage::Workspace => rsx! {
                         div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
                             div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
@@ -87,13 +89,13 @@ pub fn Home() -> Element {
                                     }
                                 }
                                 if active_note.is_some() {
-                                    input {
-                                        r#type: "text",
+                                    Input {
+                                        size: InputSize::Sm,
+                                        variant: InputVariant::Ghost,
                                         title: "Edit title to rename file",
-                                        class: "min-w-28 max-w-64 rounded px-2 py-1 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground/90 outline-none truncate",
-                                        value: "{title_draft}",
-                                        oninput: move |e| {
-                                            let val = e.value();
+                                        class: "min-w-28 max-w-64 h-7 px-2 text-xs font-medium text-foreground/90 truncate",
+                                        value: title_draft(),
+                                        on_value_change: move |val: String| {
                                             title_draft.set(val.clone());
                                             state.rename_active_document(val, false);
                                             tracked_title_path.set((state.active_note_path)());
@@ -254,8 +256,8 @@ pub fn Home() -> Element {
                                                     .as_ref()
                                                     .map(|v| v.root_path.join(&rel_path_for_menu).display().to_string())
                                                     .unwrap_or_else(|| rel_path_for_menu.display().to_string());
-                                                let copy_for_btn = copy_path_str.clone();
-                                                let default_app_path = copy_path_str;
+                                                let copy_for_btn = copy_path_str;
+                                                let default_app_rel = rel_path_for_menu.clone();
                                                 let explorer_rel = rel_path_for_menu.clone();
                                                 let del_rel = rel_path_for_menu.clone();
                                                 rsx! {
@@ -311,14 +313,7 @@ pub fn Home() -> Element {
                                                         class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                         onclick: move |_| {
                                                             note_menu_open.set(false);
-                                                            #[cfg(target_os = "windows")]
-                                                            let _ = std::process::Command::new("cmd")
-                                                                .args(["/C", "start", "", &default_app_path])
-                                                                .spawn();
-                                                            #[cfg(not(target_os = "windows"))]
-                                                            let _ = std::process::Command::new("xdg-open")
-                                                                .arg(&default_app_path)
-                                                                .spawn();
+                                                            state.open_in_default_app(&default_app_rel);
                                                         },
                                                         ArrowDiagonalIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                         "{tr.open_default_app}"
@@ -390,16 +385,18 @@ pub fn Home() -> Element {
                                         div { class: "h-9 shrink-0 px-4 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2 text-xs",
                                             div { class: "flex items-center gap-2 flex-1 max-w-sm",
                                                 SearchIcon { size: 13, class: "text-muted-foreground shrink-0" }
-                                                input {
-                                                    r#type: "text",
+                                                Input {
+                                                    size: InputSize::Sm,
+                                                    variant: InputVariant::Ghost,
                                                     placeholder: "Find in note...",
-                                                    autofocus: true,
-                                                    onmounted: move |evt| async move {
-                                                        let _ = evt.set_focus(true).await;
+                                                    onmounted: move |evt: MountedEvent| {
+                                                        spawn(async move {
+                                                            let _ = evt.set_focus(true).await;
+                                                        });
                                                     },
-                                                    class: "flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/60",
-                                                    value: "{q}",
-                                                    oninput: move |e| state.find_in_note_query.set(e.value()),
+                                                    class: "flex-1 h-7 px-1.5 text-xs",
+                                                    value: q.clone(),
+                                                    on_value_change: move |val| state.find_in_note_query.set(val),
                                                     onkeydown: move |e: KeyboardEvent| {
                                                         if e.key() == Key::Escape {
                                                             state.find_in_note_open.set(false);
@@ -412,9 +409,10 @@ pub fn Home() -> Element {
                                                     }
                                                 }
                                             }
-                                            button {
-                                                r#type: "button",
-                                                class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer",
+                                            Button {
+                                                variant: ButtonVariant::Ghost,
+                                                size: ButtonSize::IconSm,
+                                                class: "h-6 w-6 text-muted-foreground hover:text-foreground",
                                                 onclick: move |_| state.find_in_note_open.set(false),
                                                 CloseIcon { size: 13 }
                                             }

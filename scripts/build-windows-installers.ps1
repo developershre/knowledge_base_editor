@@ -2,10 +2,16 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$cargoToml = Get-Content -Raw -Path (Join-Path $repoRoot "Cargo.toml")
+if ($cargoToml -match '(?ms)^\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
+    $appVersion = $Matches[1]
+} else {
+    throw "Could not read [workspace.package] version from Cargo.toml"
+}
 $iconPath = Join-Path $repoRoot "packages\desktop\assets\logo.ico"
 $outDir = Join-Path $repoRoot "dist\windows"
 
-Write-Host "Building Orynthia Windows installers (.msi and .exe)..." -ForegroundColor Cyan
+Write-Host "Building Orynthia v$appVersion Windows installers (.msi and .exe)..." -ForegroundColor Cyan
 
 # Clean stale bundle staging dir so dx bundle copies all assets cleanly
 $bundleWinDir = Join-Path $repoRoot "target\dx\orynthia\bundle\windows"
@@ -45,12 +51,12 @@ if ((Test-Path $wxsPath) -and (Test-Path $iconPath)) {
     [System.IO.File]::WriteAllText($wxsPath, $wxs, [System.Text.UTF8Encoding]::new($false))
 
     $wixObj = Join-Path $msiDir "Orynthia.wixobj"
-    $msiOut = Join-Path $msiDir "Orynthia_0.1.0_x64.msi"
+    $msiOut = Join-Path $msiDir "Orynthia_${appVersion}_x64.msi"
     & $candle -nologo -arch x64 -out $wixObj $wxsPath
     if ($LASTEXITCODE -ne 0) { throw "candle.exe failed with exit code $LASTEXITCODE" }
     & $light -nologo -ext WixUIExtension -out $msiOut $wixObj
     if ($LASTEXITCODE -ne 0) { throw "light.exe failed with exit code $LASTEXITCODE" }
-    Copy-Item -Force $msiOut (Join-Path $outDir "Orynthia_0.1.0_x64.msi")
+    Copy-Item -Force $msiOut (Join-Path $outDir "Orynthia_${appVersion}_x64.msi")
 }
 
 # 3. Patch NSIS .nsi to include MUI_ICON, MUI_UNICON, DisplayIcon, LegalCopyright, and safe WebView2 check
@@ -101,7 +107,7 @@ if ((Test-Path $nsiPath) -and (Test-Path $iconPath)) {
     [System.IO.File]::WriteAllText($nsiPath, $nsi, [System.Text.UTF8Encoding]::new($false))
     & $makensis /V2 $nsiPath
     if ($LASTEXITCODE -ne 0) { throw "makensis.exe failed with exit code $LASTEXITCODE" }
-    Copy-Item -Force (Join-Path $nsisBundleDir "Orynthia_0.1.0_x64-setup.exe") (Join-Path $outDir "Orynthia_0.1.0_x64-setup.exe")
+    Copy-Item -Force (Join-Path $nsisBundleDir "Orynthia_${appVersion}_x64-setup.exe") (Join-Path $outDir "Orynthia_${appVersion}_x64-setup.exe")
 }
 
 Write-Host "Windows installers with app icons written to dist/windows/" -ForegroundColor Green

@@ -7,6 +7,7 @@ use mindvault_core::{
     EdgeStyle, Rect, Vec2, VectorShape,
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::input::{Input, InputSize, InputVariant};
 use ui::icons::{
     ArrowDiagonalIcon, ArrowDownIcon, ArrowUpIcon, CloseIcon, CopyIcon,
     CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon,
@@ -557,13 +558,13 @@ pub fn CanvasView() -> Element {
                 // Floating Top-Left Pill (Title)
                 div { class: "absolute top-3 left-3 z-20 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 px-2 py-1 shadow-md backdrop-blur text-xs",
                     if is_canvas_file {
-                        input {
-                            r#type: "text",
+                        Input {
+                            size: InputSize::Sm,
+                            variant: InputVariant::Ghost,
                             title: "Edit title to rename canvas file",
-                            class: "min-w-24 max-w-44 rounded px-1.5 py-0.5 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground outline-none truncate",
-                            value: "{canvas_title_draft}",
-                            oninput: move |e| {
-                                let val = e.value();
+                            class: "min-w-24 max-w-44 h-6 px-1.5 py-0.5 text-xs font-medium text-foreground truncate",
+                            value: canvas_title_draft(),
+                            on_value_change: move |val: String| {
                                 canvas_title_draft.set(val.clone());
                                 state.rename_active_document(val, false);
                                 loaded_path.set((state.active_note_path)());

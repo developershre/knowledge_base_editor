@@ -6,6 +6,7 @@ use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dropdown::{
     Dropdown, DropdownContent, DropdownItem, DropdownTrigger, OverlayAlign, OverlaySide,
 };
+use ui::components::ui::input::{Input, InputSize};
 use ui::icons::{
     ArrowLeftIcon, CheckIcon, ChevronDownIcon, CloseIcon, HelpCircleIcon, MinimizeIcon,
     MoreVerticalIcon,
@@ -72,7 +73,7 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
         document::Link { rel: "stylesheet", href: crate::MAIN_CSS }
         div {
             tabindex: 0,
-            class: "{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none",
+            class: "{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none border border-border",
             onkeydown: move |e: KeyboardEvent| {
                 if crate::is_devtools_shortcut(&e) {
                     e.prevent_default();
@@ -266,7 +267,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                             h1 { class: "text-2xl font-semibold tracking-wide text-foreground",
                                 "Orynthia"
                             }
-                            p { class: "text-xs text-muted-foreground", "Version 0.1.0" }
+                            p { class: "text-xs text-muted-foreground", "Version {crate::APP_VERSION}" }
                             if !has_vaults && !create_mode() {
                                 div { class: "pt-3",
                                     button {
@@ -298,12 +299,12 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                     // Vault name
                                     div { class: "flex items-center justify-between gap-4 px-4 py-3",
                                         span { class: "text-xs font-medium text-foreground", "{tr.vault_name}" }
-                                        input {
-                                            r#type: "text",
+                                        Input {
+                                            size: InputSize::Sm,
                                             placeholder: "My vault",
-                                            class: "w-48 h-8 rounded-md border border-border bg-background/60 px-2.5 text-xs text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-1 focus:ring-[#7c5cff]",
-                                            value: "{new_vault_name}",
-                                            oninput: move |e| new_vault_name.set(e.value()),
+                                            class: "w-48 h-8 bg-background/60",
+                                            value: new_vault_name(),
+                                            on_value_change: move |val| new_vault_name.set(val),
                                         }
                                     }
 

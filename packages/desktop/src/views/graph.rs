@@ -5,7 +5,9 @@ use dioxus::prelude::*;
 use serde::Serialize;
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::input::{Input, InputSize};
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
+use ui::components::ui::switch::Switch;
 use ui::icons::{
     ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, FolderOpenIcon, HomeIcon,
     MaximizeIcon, NetworkIcon, RestoreIcon, SettingsIcon,
@@ -572,46 +574,46 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                                     }
                                     if sec_filters() {
                                         div { class: "px-3 pb-3 space-y-2.5 text-[11px]",
-                                            input {
-                                                r#type: "text",
-                                                value: "{filter_query()}",
+                                            Input {
+                                                size: InputSize::Sm,
+                                                value: filter_query(),
                                                 placeholder: "Search files...",
-                                                class: "w-full h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
-                                                oninput: move |e| filter_query.set(e.value()),
+                                                class: "h-7 px-2 text-xs",
+                                                on_value_change: move |v| filter_query.set(v),
                                             }
                                             if effective_scope == GraphScope::Local {
-                                                label { class: "flex items-center justify-between text-muted-foreground",
-                                                    "Depth"
+                                                div { class: "flex items-center justify-between text-muted-foreground",
+                                                    span { "Depth" }
                                                     div { class: "flex items-center gap-1",
-                                                        button {
-                                                            r#type: "button",
-                                                            class: if local_depth() == 1 { "px-2 py-0.5 rounded bg-primary text-primary-foreground" } else { "px-2 py-0.5 rounded bg-muted text-foreground" },
+                                                        Button {
+                                                            variant: if local_depth() == 1 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                                            size: ButtonSize::Xs,
+                                                            class: "h-6 px-2 text-[11px]",
                                                             onclick: move |_| local_depth.set(1),
                                                             "1"
                                                         }
-                                                        button {
-                                                            r#type: "button",
-                                                            class: if local_depth() == 2 { "px-2 py-0.5 rounded bg-primary text-primary-foreground" } else { "px-2 py-0.5 rounded bg-muted text-foreground" },
+                                                        Button {
+                                                            variant: if local_depth() == 2 { ButtonVariant::Primary } else { ButtonVariant::Secondary },
+                                                            size: ButtonSize::Xs,
+                                                            class: "h-6 px-2 text-[11px]",
                                                             onclick: move |_| local_depth.set(2),
                                                             "2"
                                                         }
                                                     }
                                                 }
                                             }
-                                            label { class: "flex items-center justify-between text-muted-foreground cursor-pointer",
-                                                "Attachments"
-                                                input {
-                                                    r#type: "checkbox",
+                                            div { class: "flex items-center justify-between text-muted-foreground",
+                                                span { "Attachments" }
+                                                Switch {
                                                     checked: show_attachments(),
-                                                    onchange: move |e| show_attachments.set(e.checked()),
+                                                    on_checked_change: move |v| show_attachments.set(v),
                                                 }
                                             }
-                                            label { class: "flex items-center justify-between text-muted-foreground cursor-pointer",
-                                                "Orphans"
-                                                input {
-                                                    r#type: "checkbox",
+                                            div { class: "flex items-center justify-between text-muted-foreground",
+                                                span { "Orphans" }
+                                                Switch {
                                                     checked: show_orphans(),
-                                                    onchange: move |e| show_orphans.set(e.checked()),
+                                                    on_checked_change: move |v| show_orphans.set(v),
                                                 }
                                             }
                                         }
@@ -629,20 +631,18 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                                     }
                                     if sec_display() {
                                         div { class: "px-3 pb-3 space-y-2.5 text-[11px]",
-                                            label { class: "flex items-center justify-between text-muted-foreground cursor-pointer",
-                                                "Arrows"
-                                                input {
-                                                    r#type: "checkbox",
+                                            div { class: "flex items-center justify-between text-muted-foreground",
+                                                span { "Arrows" }
+                                                Switch {
                                                     checked: show_arrows(),
-                                                    onchange: move |e| show_arrows.set(e.checked()),
+                                                    on_checked_change: move |v| show_arrows.set(v),
                                                 }
                                             }
-                                            label { class: "flex items-center justify-between text-muted-foreground cursor-pointer",
-                                                "Show labels"
-                                                input {
-                                                    r#type: "checkbox",
+                                            div { class: "flex items-center justify-between text-muted-foreground",
+                                                span { "Show labels" }
+                                                Switch {
                                                     checked: show_labels(),
-                                                    onchange: move |e| show_labels.set(e.checked()),
+                                                    on_checked_change: move |v| show_labels.set(v),
                                                 }
                                             }
                                             label { class: "block space-y-1 text-muted-foreground",
@@ -726,10 +726,11 @@ pub fn GraphView(#[props(default = false)] split_mode: bool) -> Element {
                             }
                         }
                     } else {
-                        button {
-                            r#type: "button",
+                        Button {
+                            variant: ButtonVariant::Outline,
+                            size: ButtonSize::IconSm,
                             title: "Open graph settings",
-                            class: "absolute top-3 right-3 h-8 w-8 rounded-lg border border-border bg-card/90 backdrop-blur-sm shadow flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer",
+                            class: "absolute top-3 right-3 h-8 w-8 rounded-lg bg-card/90 backdrop-blur-sm shadow text-muted-foreground hover:text-foreground",
                             onclick: move |_| panel_open.set(true),
                             SettingsIcon { size: 15 }
                         }
