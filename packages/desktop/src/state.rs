@@ -5,7 +5,8 @@ use dioxus::prelude::*;
 use mindvault_core::{replace_block_raw, DocumentKind, VaultInfo, VaultManager, VaultNode};
 use mindvault_storage::{
     BacklinkRecord, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit, TagCount,
-    VaultDatabase, VaultEntry, VaultStats,
+    VaultAppConfig, VaultAppearanceConfig, VaultDatabase, VaultEntry, VaultStats,
+    VaultWorkspaceData,
 };
 
 pub const MIN_LEFT_SIDEBAR_WIDTH: f64 = 180.0;
@@ -13,10 +14,13 @@ pub const MAX_LEFT_SIDEBAR_WIDTH: f64 = 420.0;
 pub const DEFAULT_LEFT_SIDEBAR_WIDTH: f64 = 256.0;
 pub const DEFAULT_RIGHT_SIDEBAR_WIDTH: f64 = 264.0;
 
+use crate::i18n::AppLanguage;
+
 /// Events sent from the separate Settings window back to the main workspace window.
 #[derive(Debug, Clone)]
 pub enum SettingsEvent {
     DarkMode(bool),
+    Language(AppLanguage),
     LeftSidebar(bool),
     RightSidebar(bool),
     EditorMode(EditorMode),
@@ -149,6 +153,13 @@ pub struct WorkspaceState {
     pub editing_block_id: Signal<Option<usize>>,
     pub editing_block_range: Signal<(usize, usize)>,
     pub editing_block_draft: Signal<String>,
+
+    // Command palette, in-note find, and bookmarks
+    pub command_palette_open: Signal<bool>,
+    pub find_in_note_open: Signal<bool>,
+    pub find_in_note_query: Signal<String>,
+    pub bookmarked_notes: Signal<HashSet<PathBuf>>,
+    pub language: Signal<AppLanguage>,
 }
 
 impl WorkspaceState {
@@ -217,6 +228,12 @@ impl WorkspaceState {
             None
         };
 
+        let initial_lang = app_db
+            .as_ref()
+            .and_then(|d| d.get_setting("language").ok().flatten())
+            .map(|v| AppLanguage::from_code(&v))
+            .unwrap_or_default();
+
         let initial_vaults = app_db
             .as_ref()
             .and_then(|d| d.list_vaults().ok())
@@ -224,12 +241,12 @@ impl WorkspaceState {
 
         let has_last_vault = last_vault.as_ref().is_some_and(|p| p.exists());
         let onboarding_done = initial_vault.is_some()
-            || app_db
+            || (app_db
                 .as_ref()
                 .and_then(|d| d.get_setting("onboarding_completed").ok().flatten())
                 .map(|v| v == "true")
                 .unwrap_or(false)
-            || has_last_vault;
+                && has_last_vault);
 
         // Captured here, but only *executed* by `restore_session` on the first
         // render. `new()` re-runs on every render because it builds this
@@ -240,8 +257,6 @@ impl WorkspaceState {
             Some(explicit_vault)
         } else if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
             Some(vault_path)
-        } else if onboarding_done {
-            Some(Self::default_workspace_dir())
         } else {
             None
         };
@@ -297,6 +312,11 @@ impl WorkspaceState {
             editing_block_id: use_signal(|| None),
             editing_block_range: use_signal(|| (0, 0)),
             editing_block_draft: use_signal(String::new),
+            command_palette_open: use_signal(|| false),
+            find_in_note_open: use_signal(|| false),
+            find_in_note_query: use_signal(String::new),
+            bookmarked_notes: use_signal(HashSet::new),
+            language: use_signal(|| initial_lang),
         };
 
         state
@@ -318,6 +338,12 @@ impl WorkspaceState {
         self.pending_vault_restore.set(None);
         let _ = std::fs::create_dir_all(&dir);
         self.open_vault_path(dir);
+    }
+
+    /// Change the app interface language and persist it.
+    pub fn set_language(&mut self, lang: AppLanguage) {
+        self.language.set(lang);
+        self.save_app_setting("language", lang.code());
     }
 
     /// Mark first-run onboarding as completed so future launches open directly into the workspace.
@@ -402,7 +428,6 @@ impl WorkspaceState {
                 self.left_sidebar_open.set(true);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.active_page.set(ActivePage::Workspace);
-                self.refresh_tree();
 
                 self.save_app_setting("last_vault_path", &root.to_string_lossy());
                 if let Some(app_db) = (self.app_db)() {
@@ -413,20 +438,84 @@ impl WorkspaceState {
                 }
                 match VaultDatabase::open(&root) {
                     Ok(database) => {
+                        let cached = database.cached_tree();
+                        if !cached.is_empty() {
+                            self.vault_tree.set(cached);
+                        }
                         let indexed = database.rebuild_index(&root).unwrap_or(0);
+                        let fresh_tree = database.cached_tree();
+                        if !fresh_tree.is_empty() {
+                            self.vault_tree.set(fresh_tree);
+                        } else {
+                            self.refresh_tree();
+                        }
                         let tags = database.all_tags().unwrap_or_default();
                         let recent = database.recent_notes(5).unwrap_or_default();
                         let stats = database.stats().unwrap_or_default();
+                        let app_cfg = database.app_config();
+                        let app_theme = database.appearance_config();
+                        let ws_data = database.workspace_data();
+
+                        self.editor_font_size.set(app_cfg.editor_font_size);
+                        self.editor_line_width.set(app_cfg.editor_line_width);
+                        self.show_inline_hint.set(app_cfg.show_inline_hint);
+                        self.search_limit.set(app_cfg.search_limit);
+                        self.editor_mode.set(match app_cfg.default_view_mode.as_str() {
+                            "Source" => EditorMode::Source,
+                            "Split" => EditorMode::Split,
+                            _ => EditorMode::Hybrid,
+                        });
+                        self.dark_mode.set(app_theme.theme != "light");
+
+                        self.left_sidebar_open.set(ws_data.left_open);
+                        self.left_sidebar_width.set(ws_data.left_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
+                        self.right_sidebar_open.set(ws_data.right_open);
+                        self.right_sidebar_width.set(ws_data.right_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
+                        self.bookmarked_notes.set(
+                            ws_data.bookmarks.iter().map(PathBuf::from).collect(),
+                        );
+
                         self.all_tags.set(tags);
                         self.recent_notes.set(recent);
                         self.vault_stats.set(stats);
                         self.db.set(Some(database));
+
+                        // Restore vault tabs & active note from .oryntia/workspace.json
+                        let mut restored_tabs: Vec<TabItem> = ws_data
+                            .open_tabs
+                            .iter()
+                            .filter_map(|rel| {
+                                let p = PathBuf::from(rel);
+                                if root.join(&p).is_file() {
+                                    let title = p
+                                        .file_stem()
+                                        .or_else(|| p.file_name())
+                                        .and_then(|s| s.to_str())
+                                        .unwrap_or("Untitled")
+                                        .to_string();
+                                    Some(TabItem::Document { title, rel_path: p })
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        if restored_tabs.is_empty() {
+                            restored_tabs.push(TabItem::NewTab);
+                        }
+                        self.open_tabs.set(restored_tabs);
+                        if let Some(active_rel) = ws_data.active_file {
+                            let active_p = PathBuf::from(active_rel);
+                            if root.join(&active_p).is_file() {
+                                self.open_note(active_p);
+                            }
+                        }
                         self.notify(format!("Opened vault: {name} ({indexed} indexed)"));
                     }
                     Err(err) => {
+                        self.refresh_tree();
                         self.db.set(None);
                         self.vault_stats.set(VaultStats::default());
-                        self.notify(format!("Opened vault: {name} (DB error: {err})"));
+                        self.notify(format!("Opened vault: {name} (Index error: {err})"));
                     }
                 }
             }
@@ -935,21 +1024,36 @@ impl WorkspaceState {
         }
     }
 
-    /// Save the currently active document to disk and update SQLite index.
+    /// Save the currently active document to disk and update `.oryntia/index.json`.
     pub fn save_active_note(&mut self) {
+        self.save_active_note_inner(true);
+    }
+
+    /// Silently autosave the active document to disk without status notification spam.
+    pub fn autosave_active_note(&mut self) {
+        self.save_active_note_inner(false);
+    }
+
+    fn save_active_note_inner(&mut self, notify_success: bool) {
         if (self.editing_block_id)().is_some() {
             self.commit_block_edit();
         }
         let Some(info) = (self.vault)() else {
-            self.notify("Open a vault first");
+            if notify_success {
+                self.notify("Open a vault first");
+            }
             return;
         };
         if !(self.active_doc_editable)() {
-            self.notify("PDF preview is read-only");
+            if notify_success {
+                self.notify("Preview is read-only");
+            }
             return;
         }
         let Some(rel_path) = (self.active_note_path)() else {
-            self.notify("No active document to save");
+            if notify_success {
+                self.notify("No active document to save");
+            }
             return;
         };
         let content = (self.active_note_content)();
@@ -961,7 +1065,9 @@ impl WorkspaceState {
                     let _ = database.index_document(&rel_path, kind, &content);
                 }
                 self.refresh_active_metadata();
-                self.notify(format!("Saved {}", rel_path.display()));
+                if notify_success {
+                    self.notify(format!("Saved {}", rel_path.display()));
+                }
             }
             Err(err) => {
                 self.notify(format!("Save failed: {err}"));
@@ -1121,13 +1227,208 @@ impl WorkspaceState {
         }
     }
 
-    /// Remove a file from the Recent notes list in SQLite.
-    pub fn remove_recent_note(&mut self, rel_path: PathBuf) {
-        if let Some(database) = (self.db)() {
-            if database.remove_recent_note(&rel_path).is_ok() {
-                if let Ok(list) = database.recent_notes(8) {
-                    self.recent_notes.set(list);
+    /// Persist current vault's layout, tabs, active file, and bookmarks to `.oryntia/workspace.json`.
+    pub fn save_vault_workspace(&self) {
+        let Some(database) = (self.db)() else {
+            return;
+        };
+        let open_tabs: Vec<String> = (self.open_tabs)()
+            .into_iter()
+            .filter_map(|t| match t {
+                TabItem::Document { rel_path, .. } => {
+                    Some(rel_path.to_string_lossy().replace('\\', "/"))
                 }
+                TabItem::NewTab => None,
+            })
+            .collect();
+        let active_file = (self.active_note_path)()
+            .map(|p| p.to_string_lossy().replace('\\', "/"));
+        let bookmarks: Vec<String> = self
+            .bookmarked_notes
+            .read()
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        let ws = VaultWorkspaceData {
+            left_open: (self.left_sidebar_open)(),
+            left_width: (self.left_sidebar_width)(),
+            right_open: (self.right_sidebar_open)(),
+            right_width: (self.right_sidebar_width)(),
+            open_tabs,
+            active_tab_index: (self.active_tab_index)(),
+            active_file,
+            last_open_files: Vec::new(),
+            bookmarks,
+        };
+        let _ = database.save_workspace_data(ws);
+    }
+
+    /// Persist current vault's editor & appearance config to `.oryntia/app.json` and `.oryntia/appearance.json`.
+    pub fn save_vault_configs(&self) {
+        let Some(database) = (self.db)() else {
+            return;
+        };
+        let _ = database.save_app_config(VaultAppConfig {
+            default_view_mode: match (self.editor_mode)() {
+                EditorMode::Source => "Source".to_string(),
+                EditorMode::Split => "Split".to_string(),
+                EditorMode::Hybrid => "Hybrid".to_string(),
+            },
+            editor_font_size: (self.editor_font_size)(),
+            editor_line_width: (self.editor_line_width)(),
+            show_inline_hint: (self.show_inline_hint)(),
+            search_limit: (self.search_limit)(),
+        });
+        let _ = database.save_appearance_config(VaultAppearanceConfig {
+            theme: if (self.dark_mode)() {
+                "dark".to_string()
+            } else {
+                "light".to_string()
+            },
+            show_ribbon: false,
+        });
+    }
+
+    /// Close the currently active tab.
+    pub fn close_active_tab(&mut self) {
+        let idx = (self.active_tab_index)();
+        self.close_tab(idx);
+    }
+
+    /// Switch to the next open tab (wrapping around).
+    pub fn next_tab(&mut self) {
+        let len = (self.open_tabs)().len();
+        if len > 1 {
+            let next = ((self.active_tab_index)() + 1) % len;
+            self.select_tab(next);
+        }
+    }
+
+    /// Switch to the previous open tab (wrapping around).
+    pub fn prev_tab(&mut self) {
+        let len = (self.open_tabs)().len();
+        if len > 1 {
+            let cur = (self.active_tab_index)();
+            let prev = if cur == 0 { len - 1 } else { cur - 1 };
+            self.select_tab(prev);
+        }
+    }
+
+    /// Check if a relative path is bookmarked in the active vault.
+    pub fn is_bookmarked(&self, rel_path: &PathBuf) -> bool {
+        self.bookmarked_notes.read().contains(rel_path)
+    }
+
+    /// Toggle bookmark status for a document and persist to app settings.
+    pub fn toggle_bookmark(&mut self, rel_path: PathBuf) {
+        let added = {
+            let mut set = self.bookmarked_notes.write();
+            if set.remove(&rel_path) {
+                false
+            } else {
+                set.insert(rel_path.clone());
+                true
+            }
+        };
+        let list: Vec<String> = self
+            .bookmarked_notes
+            .read()
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        if let Ok(json) = serde_json::to_string(&list) {
+            self.save_app_setting("bookmarks", &json);
+        }
+        self.save_vault_workspace();
+        self.notify(if added {
+            format!("Bookmarked {}", rel_path.display())
+        } else {
+            format!("Removed bookmark {}", rel_path.display())
+        });
+    }
+
+    /// Expand all ancestor folders of `rel_path` and open the Explorer sidebar.
+    pub fn reveal_in_navigation(&mut self, rel_path: &PathBuf) {
+        {
+            let mut collapsed = self.collapsed_folders.write();
+            let mut cur = rel_path.parent();
+            while let Some(p) = cur {
+                if !p.as_os_str().is_empty() {
+                    collapsed.remove(p);
+                }
+                cur = p.parent();
+            }
+        }
+        self.left_sidebar_open.set(true);
+        self.left_panel.set(LeftPanel::Explorer);
+    }
+
+    /// Move the active document to another folder inside the current vault.
+    pub fn move_active_document_dialog(&mut self) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        let Some(old_rel) = (self.active_note_path)() else {
+            return;
+        };
+        let Some(dest_dir) = rfd::FileDialog::new()
+            .set_title("Move File To Folder")
+            .set_directory(&info.root_path)
+            .pick_folder()
+        else {
+            return;
+        };
+        let Ok(rel_dest_dir) = dest_dir.strip_prefix(&info.root_path) else {
+            self.notify("Destination folder must be inside the current vault");
+            return;
+        };
+        let Some(file_name) = old_rel.file_name() else {
+            return;
+        };
+        let new_rel = if rel_dest_dir.as_os_str().is_empty() {
+            PathBuf::from(file_name)
+        } else {
+            rel_dest_dir.join(file_name)
+        };
+        if new_rel == old_rel {
+            return;
+        }
+        let src = info.root_path.join(&old_rel);
+        let dst = info.root_path.join(&new_rel);
+        if dst.exists() {
+            self.notify("A file with that name already exists in the destination");
+            return;
+        }
+        if let Some(parent) = dst.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::rename(&src, &dst) {
+            Ok(()) => {
+                self.active_note_path.set(Some(new_rel.clone()));
+                let mut tabs = (self.open_tabs)();
+                for tab in &mut tabs {
+                    if let TabItem::Document { rel_path, .. } = tab {
+                        if *rel_path == old_rel {
+                            *rel_path = new_rel.clone();
+                        }
+                    }
+                }
+                self.open_tabs.set(tabs);
+                if let Some(database) = (self.db)() {
+                    let _ = database.delete_document(&old_rel);
+                    let kind = DocumentKind::from_path(&new_rel).unwrap_or(DocumentKind::Markdown);
+                    if !kind.is_binary() {
+                        if let Ok(content) = VaultManager::read_note(&info.root_path, &new_rel) {
+                            let _ = database.index_document(&new_rel, kind, &content);
+                        }
+                    }
+                }
+                self.refresh_tree();
+                self.refresh_active_metadata();
+                self.notify(format!("Moved to {}", new_rel.display()));
+            }
+            Err(err) => {
+                self.notify(format!("Move failed: {err}"));
             }
         }
     }
@@ -1353,9 +1654,9 @@ pub fn open_app_settings_db() -> Option<VaultDatabase> {
         .join("..")
         .join("..")
         .join("data")
-        .join("mindvault.sqlite");
+        .join("orynthia_app.json");
     if manifest_db.parent().is_some_and(|p| p.exists()) || cfg!(debug_assertions) {
         return VaultDatabase::open_at(&manifest_db).ok();
     }
-    VaultDatabase::open_at(&PathBuf::from("data").join("mindvault.sqlite")).ok()
+    VaultDatabase::open_at(&PathBuf::from("data").join("orynthia_app.json")).ok()
 }

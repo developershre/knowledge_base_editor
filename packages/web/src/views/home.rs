@@ -46,6 +46,47 @@ pub fn Home() -> Element {
         .unwrap_or(0);
     let can_prev = active_idx > 0;
     let can_next = active_idx + 1 < tabs.len();
+    let vault_name = (state.vault_name)();
+    let vault_loaded = (state.vault_loaded)();
+    let mut new_vault_input = use_signal(|| "My Vault".to_string());
+
+    if vault_loaded && vault_name.is_none() {
+        return rsx! {
+            div { class: "{theme}web-app h-screen w-screen overflow-hidden flex items-center justify-center bg-background text-foreground p-6",
+                div { class: "w-full max-w-md rounded-xl border border-border bg-card p-6 space-y-5 shadow-lg",
+                    div { class: "flex flex-col items-center text-center gap-2",
+                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-12 w-12 rounded-xl" }
+                        h1 { class: "text-xl font-semibold tracking-tight", "Create your Orynthia Web Vault" }
+                        p { class: "text-xs text-muted-foreground",
+                            "Web mode supports one local browser vault persisted in IndexedDB."
+                        }
+                    }
+                    div { class: "space-y-3",
+                        input {
+                            r#type: "text",
+                            placeholder: "Vault name...",
+                            class: "w-full h-9 rounded-md border border-border bg-background px-3 text-sm outline-none focus:ring-1 focus:ring-primary",
+                            value: "{new_vault_input}",
+                            oninput: move |e| new_vault_input.set(e.value()),
+                            onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Enter {
+                                    state.create_single_vault(new_vault_input());
+                                }
+                            },
+                        }
+                        button {
+                            r#type: "button",
+                            class: "w-full h-9 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 cursor-pointer",
+                            onclick: move |_| {
+                                state.create_single_vault(new_vault_input());
+                            },
+                            "Create Vault"
+                        }
+                    }
+                }
+            }
+        };
+    }
 
     rsx! {
         div {
@@ -509,7 +550,14 @@ pub fn Home() -> Element {
 
             footer { class: "h-6 shrink-0 border-t border-border/60 bg-background px-3 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
                 span { class: "font-medium text-foreground/80",
-                    if (state.sqlite_ready)() { "Orynthia Web · SQLite WASM" } else { "Orynthia Web · Local Storage" }
+                    {
+                        let vname = vault_name.as_deref().unwrap_or("Vault");
+                        if (state.indexeddb_ready)() {
+                            format!("Orynthia Web · {vname} · IndexedDB")
+                        } else {
+                            format!("Orynthia Web · {vname} · Local Storage")
+                        }
+                    }
                 }
                 div { class: "flex items-center gap-3",
                     span { "{words} words" }

@@ -88,7 +88,9 @@ pub struct WebState {
     pub editing_block_id: Signal<Option<usize>>,
     pub search_query: Signal<String>,
     pub selected_tag: Signal<Option<String>>,
-    pub sqlite_ready: Signal<bool>,
+    pub vault_name: Signal<Option<String>>,
+    pub vault_loaded: Signal<bool>,
+    pub indexeddb_ready: Signal<bool>,
 }
 
 fn starter_notes() -> Vec<WebNote> {
@@ -182,75 +184,73 @@ impl WebState {
             editing_block_id: use_signal(|| None),
             search_query: use_signal(String::new),
             selected_tag: use_signal(|| None),
-            sqlite_ready: use_signal(|| false),
+            vault_name: use_signal(|| None),
+            vault_loaded: use_signal(|| false),
+            indexeddb_ready: use_signal(|| false),
         };
 
-        // Initialize SQLite WASM + IndexedDB (and fall back to localStorage) on mount
+        // Initialize IndexedDB single-vault store on mount
         let mut notes_sig = state.notes;
         let mut tabs_sig = state.open_tabs;
         let mut active_sig = state.active_note_path;
-        let mut sqlite_sig = state.sqlite_ready;
+        let mut vault_name_sig = state.vault_name;
+        let mut vault_loaded_sig = state.vault_loaded;
+        let mut idb_sig = state.indexeddb_ready;
         use_effect(move || {
             spawn(async move {
-                let starter = starter_notes();
-                let (ok, sqlite_notes) = crate::db::init_web_sqlite(&starter).await;
-                sqlite_sig.set(ok);
-                if ok && !sqlite_notes.is_empty() {
-                    let first = sqlite_notes[0].clone();
-                    notes_sig.set(sqlite_notes);
-                    tabs_sig.set(vec![TabItem::Document {
-                        title: first.title,
-                        path: first.path.clone(),
-                    }]);
-                    active_sig.set(Some(first.path));
-                    return;
-                }
-
-                let mut eval = document::eval(
-                    r#"
-                    try {
-                        const raw = localStorage.getItem('orynthia_web_vault_v1');
-                        dioxus.send(raw || '');
-                    } catch (_) {
-                        dioxus.send('');
-                    }
-                    "#,
-                );
-                if let Ok(raw) = eval.recv::<String>().await {
-                    if !raw.is_empty() {
-                        if let Ok(saved) = serde_json::from_str::<Vec<WebNote>>(&raw) {
-                            if !saved.is_empty() {
-                                let first = saved[0].clone();
-                                notes_sig.set(saved);
-                                tabs_sig.set(vec![TabItem::Document {
-                                    title: first.title,
-                                    path: first.path.clone(),
-                                }]);
-                                active_sig.set(Some(first.path));
-                            }
-                        }
+                let (ok, saved_vault) = crate::db::init_web_indexeddb().await;
+                idb_sig.set(ok);
+                if let Some(v) = saved_vault {
+                    vault_name_sig.set(Some(v.name));
+                    if !v.notes.is_empty() {
+                        let first = v.notes[0].clone();
+                        notes_sig.set(v.notes);
+                        tabs_sig.set(vec![TabItem::Document {
+                            title: first.title,
+                            path: first.path.clone(),
+                        }]);
+                        active_sig.set(Some(first.path));
                     }
                 }
+                vault_loaded_sig.set(true);
             });
         });
 
         state
     }
 
+    /// Create the single allowed vault in the web app and persist it to IndexedDB.
+    pub fn create_single_vault(&mut self, name: String) -> bool {
+        if (self.vault_name)().is_some() {
+            return false;
+        }
+        let clean = name.trim();
+        if clean.is_empty() {
+            return false;
+        }
+        let starter = starter_notes();
+        let first = starter[0].clone();
+        self.vault_name.set(Some(clean.to_string()));
+        self.notes.set(starter);
+        self.open_tabs.set(vec![TabItem::Document {
+            title: first.title,
+            path: first.path.clone(),
+        }]);
+        self.active_note_path.set(Some(first.path));
+        self.active_tab_index.set(0);
+        self.persist_to_browser();
+        true
+    }
+
     pub fn persist_to_browser(&self) {
-        let notes = (self.notes)();
-        if (self.sqlite_ready)() {
-            crate::db::sync_notes_to_sqlite(&notes);
-        }
-        if let Ok(json) = serde_json::to_string(&notes) {
-            let eval = document::eval(
-                r#"
-                const data = await dioxus.recv();
-                try { localStorage.setItem('orynthia_web_vault_v1', data); } catch (_) {}
-                "#,
-            );
-            let _ = eval.send(json);
-        }
+        let Some(name) = (self.vault_name)() else {
+            return;
+        };
+        let vault = crate::db::WebVault {
+            name,
+            notes: (self.notes)(),
+        };
+        crate::db::save_web_vault(&vault);
     }
 
     pub fn active_note(&self) -> Option<WebNote> {

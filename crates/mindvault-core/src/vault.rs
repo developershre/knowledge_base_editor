@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CoreError, DocumentKind};
 
-const MINDVAULT_DIR: &str = ".mindvault";
+const ORYNTIA_DIR: &str = ".oryntia";
 
 /// Loaded document payload ready for preview and editing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,13 +43,13 @@ pub struct VaultManager;
 impl VaultManager {
     /// Open an existing directory as a MindVault vault.
     ///
-    /// Creates `.mindvault/` metadata directory if missing, without modifying any user documents.
+    /// Creates `.oryntia/` metadata directory if missing, without modifying any user documents.
     pub fn open_vault(root: &Path) -> Result<VaultInfo, CoreError> {
         if !root.exists() || !root.is_dir() {
             return Err(CoreError::VaultNotFound(root.to_path_buf()));
         }
 
-        let meta_dir = root.join(MINDVAULT_DIR);
+        let meta_dir = root.join(ORYNTIA_DIR);
         if !meta_dir.exists() {
             fs::create_dir_all(&meta_dir)?;
         }
@@ -486,7 +486,7 @@ mod tests {
 
         let info = VaultManager::open_vault(dir.path()).unwrap();
         assert_eq!(info.root_path, dir.path());
-        assert!(dir.path().join(".mindvault").is_dir());
+        assert!(dir.path().join(".oryntia").is_dir());
         assert_eq!(fs::read_to_string(existing).unwrap(), "# Hello");
     }
 

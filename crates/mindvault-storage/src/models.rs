@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-/// Summary of an indexed document in SQLite.
+use serde::{Deserialize, Serialize};
+
+/// Summary of an indexed document in `.oryntia/index.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteSummary {
     pub id: String,
@@ -9,7 +11,7 @@ pub struct NoteSummary {
     pub doc_kind: String,
 }
 
-/// Full-text search hit returned by SQLite FTS5.
+/// Full-text search hit returned from `.oryntia/index.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
     pub note_id: String,
@@ -53,7 +55,7 @@ pub struct TagCount {
 }
 
 /// Recently opened note record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentNoteRecord {
     pub title: String,
     pub file_path: PathBuf,
@@ -61,7 +63,7 @@ pub struct RecentNoteRecord {
     pub open_count: i64,
 }
 
-/// Aggregate SQLite index statistics for the active vault.
+/// Aggregate index statistics for the active vault.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VaultStats {
     pub notes_count: usize,

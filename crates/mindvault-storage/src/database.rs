@@ -1,99 +1,379 @@
-use std::collections::HashSet;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use mindvault_core::{
-    BlockKind, DocumentKind, InlineSpan, VaultManager, VaultNode, parse_document_blocks,
+    parse_document_blocks, BlockKind, DocumentKind, InlineSpan, VaultManager, VaultNode,
 };
-use rusqlite::{Connection, Transaction, params};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::migrations::run_migrations;
-use crate::repositories::{LinkRepository, NoteRepository, SettingsRepository, TagRepository};
-use crate::{
+use crate::error::StorageError;
+use crate::models::{
     BacklinkRecord, GraphEdge, NoteSummary, OutgoingLinkRecord, RecentNoteRecord, SearchHit,
-    StorageError, TagCount, VaultStats,
+    TagCount, VaultStats,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VaultEntry {
-    pub id: String,
-    pub name: String,
-    pub root_path: PathBuf,
+const ORYNTIA_DIR: &str = ".oryntia";
+const INDEX_FILE: &str = "index.json";
+const SETTINGS_FILE: &str = "settings.json";
+const APP_CONFIG_FILE: &str = "app.json";
+const APPEARANCE_FILE: &str = "appearance.json";
+const CORE_PLUGINS_FILE: &str = "core-plugins.json";
+const WORKSPACE_FILE: &str = "workspace.json";
+
+/// Per-vault editor & behavior configuration stored in `.oryntia/app.json` (Obsidian-compatible).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct VaultAppConfig {
+    pub default_view_mode: String,
+    pub editor_font_size: u32,
+    pub editor_line_width: u32,
+    pub show_inline_hint: bool,
+    pub search_limit: usize,
 }
 
-/// Local SQLite database handle stored in `<vault>/.mindvault/database.sqlite` or app config dir.
+impl Default for VaultAppConfig {
+    fn default() -> Self {
+        Self {
+            default_view_mode: "Hybrid".to_string(),
+            editor_font_size: 15,
+            editor_line_width: 760,
+            show_inline_hint: true,
+            search_limit: 50,
+        }
+    }
+}
+
+/// Per-vault appearance configuration stored in `.oryntia/appearance.json` (Obsidian-compatible).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct VaultAppearanceConfig {
+    pub theme: String,
+    pub show_ribbon: bool,
+}
+
+impl Default for VaultAppearanceConfig {
+    fn default() -> Self {
+        Self {
+            theme: "dark".to_string(),
+            show_ribbon: false,
+        }
+    }
+}
+
+/// Per-vault layout, open tabs, active note, and bookmarks stored in `.oryntia/workspace.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct VaultWorkspaceData {
+    pub left_open: bool,
+    pub left_width: f64,
+    pub right_open: bool,
+    pub right_width: f64,
+    pub open_tabs: Vec<String>,
+    pub active_tab_index: usize,
+    pub active_file: Option<String>,
+    pub last_open_files: Vec<String>,
+    pub bookmarks: Vec<String>,
+}
+
+impl Default for VaultWorkspaceData {
+    fn default() -> Self {
+        Self {
+            left_open: true,
+            left_width: 260.0,
+            right_open: false,
+            right_width: 300.0,
+            open_tabs: Vec::new(),
+            active_tab_index: 0,
+            active_file: None,
+            last_open_files: Vec::new(),
+            bookmarks: Vec::new(),
+        }
+    }
+}
+
+fn default_core_plugins() -> BTreeMap<String, bool> {
+    [
+        ("file-explorer", true),
+        ("global-search", true),
+        ("switcher", true),
+        ("graph", true),
+        ("backlink", true),
+        ("canvas", true),
+        ("outgoing-link", true),
+        ("tag-pane", true),
+        ("properties", true),
+        ("command-palette", true),
+        ("bookmarks", true),
+        ("outline", true),
+        ("word-count", true),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect()
+}
+
+/// Registered vault entry persisted in `.oryntia` / app JSON settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultEntry {
+    pub name: String,
+    pub root_path: PathBuf,
+    pub last_opened: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct IndexedNote {
+    id: String,
+    title: String,
+    file_path: String,
+    doc_kind: String,
+    content_hash: String,
+    #[serde(default)]
+    searchable_text: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
+    outgoing_links: Vec<(String, Option<String>)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct VaultIndexData {
+    #[serde(default)]
+    tree: Vec<VaultNode>,
+    #[serde(default)]
+    notes: BTreeMap<String, IndexedNote>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct VaultSettingsData {
+    #[serde(default)]
+    settings: BTreeMap<String, String>,
+    #[serde(default)]
+    recent_notes: Vec<RecentNoteRecord>,
+    #[serde(default)]
+    vaults: Vec<VaultEntry>,
+}
+
+struct JsonStoreInner {
+    meta_dir: Option<PathBuf>,
+    index_path: Option<PathBuf>,
+    settings_path: Option<PathBuf>,
+    index: VaultIndexData,
+    settings: VaultSettingsData,
+    app_config: VaultAppConfig,
+    appearance: VaultAppearanceConfig,
+    core_plugins: BTreeMap<String, bool>,
+    workspace: VaultWorkspaceData,
+}
+
+/// JSON-backed vault index & metadata store living inside `<vault>/.oryntia/`.
 #[derive(Clone)]
 pub struct VaultDatabase {
-    conn: Arc<Mutex<Connection>>,
+    inner: Arc<Mutex<JsonStoreInner>>,
 }
 
 impl VaultDatabase {
-    /// Open (or create) `<vault_root>/.mindvault/database.sqlite`, enable foreign keys, and run migrations.
+    /// Open (or create) `<vault_root>/.oryntia/` and load `index.json`, `app.json`, `appearance.json`, `core-plugins.json`, `workspace.json`, and `settings.json`.
     pub fn open(vault_root: &Path) -> Result<Self, StorageError> {
-        let meta_dir = vault_root.join(".mindvault");
-        if !meta_dir.exists() {
-            std::fs::create_dir_all(&meta_dir)?;
+        let meta_dir = vault_root.join(ORYNTIA_DIR);
+        fs::create_dir_all(&meta_dir)?;
+        let index_path = meta_dir.join(INDEX_FILE);
+        let settings_path = meta_dir.join(SETTINGS_FILE);
+        let app_path = meta_dir.join(APP_CONFIG_FILE);
+        let appearance_path = meta_dir.join(APPEARANCE_FILE);
+        let plugins_path = meta_dir.join(CORE_PLUGINS_FILE);
+        let workspace_path = meta_dir.join(WORKSPACE_FILE);
+
+        let index = load_json_or_default(&index_path)?;
+        let settings = load_json_or_default(&settings_path)?;
+        let app_config: VaultAppConfig = load_json_or_default(&app_path)?;
+        let appearance: VaultAppearanceConfig = load_json_or_default(&appearance_path)?;
+        let core_plugins: BTreeMap<String, bool> = if plugins_path.exists() {
+            load_json_or_default(&plugins_path)?
+        } else {
+            default_core_plugins()
+        };
+        let workspace: VaultWorkspaceData = load_json_or_default(&workspace_path)?;
+
+        if !index_path.exists() {
+            save_json(&index_path, &index)?;
         }
-        Self::open_at(&meta_dir.join("database.sqlite"))
-    }
-
-    /// Open (or create) a SQLite database at an explicit file path (e.g. global app settings DB).
-    pub fn open_at(db_path: &Path) -> Result<Self, StorageError> {
-        if let Some(parent) = db_path.parent()
-            && !parent.exists()
-        {
-            std::fs::create_dir_all(parent)?;
+        if !settings_path.exists() {
+            save_json(&settings_path, &settings)?;
         }
-        let conn = Connection::open(db_path)?;
-        Self::configure_and_migrate(conn)
-    }
+        if !app_path.exists() {
+            save_json(&app_path, &app_config)?;
+        }
+        if !appearance_path.exists() {
+            save_json(&appearance_path, &appearance)?;
+        }
+        if !plugins_path.exists() {
+            save_json(&plugins_path, &core_plugins)?;
+        }
+        if !workspace_path.exists() {
+            save_json(&workspace_path, &workspace)?;
+        }
 
-    /// Open an in-memory SQLite database (useful for tests).
-    pub fn open_in_memory() -> Result<Self, StorageError> {
-        let conn = Connection::open_in_memory()?;
-        Self::configure_and_migrate(conn)
-    }
-
-    fn configure_and_migrate(conn: Connection) -> Result<Self, StorageError> {
-        conn.execute_batch(
-            "PRAGMA foreign_keys = ON;
-             PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -16000;
-             PRAGMA busy_timeout = 5000;",
-        )?;
-        run_migrations(&conn)?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
+            inner: Arc::new(Mutex::new(JsonStoreInner {
+                meta_dir: Some(meta_dir),
+                index_path: Some(index_path),
+                settings_path: Some(settings_path),
+                index,
+                settings,
+                app_config,
+                appearance,
+                core_plugins,
+                workspace,
+            })),
         })
     }
 
-    /// Rebuild the entire SQLite index from the vault's files on disk without modifying any user documents.
+    /// Open a standalone JSON settings file (used for app-wide preferences & known vaults).
+    pub fn open_at(json_path: &Path) -> Result<Self, StorageError> {
+        if let Some(parent) = json_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let settings = load_json_or_default(json_path)?;
+        if !json_path.exists() {
+            save_json(json_path, &settings)?;
+        }
+        Ok(Self {
+            inner: Arc::new(Mutex::new(JsonStoreInner {
+                meta_dir: None,
+                index_path: None,
+                settings_path: Some(json_path.to_path_buf()),
+                index: VaultIndexData::default(),
+                settings,
+                app_config: VaultAppConfig::default(),
+                appearance: VaultAppearanceConfig::default(),
+                core_plugins: default_core_plugins(),
+                workspace: VaultWorkspaceData::default(),
+            })),
+        })
+    }
+
+    /// Open an in-memory JSON store for isolated unit tests.
+    pub fn open_in_memory() -> Result<Self, StorageError> {
+        Ok(Self {
+            inner: Arc::new(Mutex::new(JsonStoreInner {
+                meta_dir: None,
+                index_path: None,
+                settings_path: None,
+                index: VaultIndexData::default(),
+                settings: VaultSettingsData::default(),
+                app_config: VaultAppConfig::default(),
+                appearance: VaultAppearanceConfig::default(),
+                core_plugins: default_core_plugins(),
+                workspace: VaultWorkspaceData::default(),
+            })),
+        })
+    }
+
+    pub fn app_config(&self) -> VaultAppConfig {
+        self.inner
+            .lock()
+            .expect("JSON store mutex poisoned")
+            .app_config
+            .clone()
+    }
+
+    pub fn save_app_config(&self, cfg: VaultAppConfig) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard.app_config = cfg;
+        if let Some(ref dir) = guard.meta_dir {
+            save_json(&dir.join(APP_CONFIG_FILE), &guard.app_config)?;
+        }
+        Ok(())
+    }
+
+    pub fn appearance_config(&self) -> VaultAppearanceConfig {
+        self.inner
+            .lock()
+            .expect("JSON store mutex poisoned")
+            .appearance
+            .clone()
+    }
+
+    pub fn save_appearance_config(&self, cfg: VaultAppearanceConfig) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard.appearance = cfg;
+        if let Some(ref dir) = guard.meta_dir {
+            save_json(&dir.join(APPEARANCE_FILE), &guard.appearance)?;
+        }
+        Ok(())
+    }
+
+    pub fn workspace_data(&self) -> VaultWorkspaceData {
+        self.inner
+            .lock()
+            .expect("JSON store mutex poisoned")
+            .workspace
+            .clone()
+    }
+
+    pub fn save_workspace_data(&self, ws: VaultWorkspaceData) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard.workspace = ws;
+        if let Some(ref dir) = guard.meta_dir {
+            save_json(&dir.join(WORKSPACE_FILE), &guard.workspace)?;
+        }
+        Ok(())
+    }
+
+    pub fn core_plugins(&self) -> BTreeMap<String, bool> {
+        self.inner
+            .lock()
+            .expect("JSON store mutex poisoned")
+            .core_plugins
+            .clone()
+    }
+
+    pub fn set_core_plugin(&self, id: &str, enabled: bool) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard.core_plugins.insert(id.to_string(), enabled);
+        if let Some(ref dir) = guard.meta_dir {
+            save_json(&dir.join(CORE_PLUGINS_FILE), &guard.core_plugins)?;
+        }
+        Ok(())
+    }
+
+    /// Return the cached vault folder/file tree loaded from `.oryntia/index.json`.
+    pub fn cached_tree(&self) -> Vec<VaultNode> {
+        self.inner
+            .lock()
+            .expect("JSON store mutex poisoned")
+            .index
+            .tree
+            .clone()
+    }
+
+    /// Scan `vault_root`, update changed notes and cached tree in `.oryntia/index.json`.
     pub fn rebuild_index(&self, vault_root: &Path) -> Result<usize, StorageError> {
         let tree = VaultManager::scan_tree(vault_root)?;
-        let mut docs = Vec::new();
+        let mut docs: Vec<(String, PathBuf, DocumentKind)> = Vec::new();
         collect_docs(&tree, &mut docs);
 
-        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let tx = conn.transaction()?;
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let mut seen = HashSet::with_capacity(docs.len());
+        let mut any_changed = guard.index.tree != tree;
+        guard.index.tree = tree;
 
-        let mut seen_paths = HashSet::with_capacity(docs.len());
         let mut indexed_count = 0usize;
-        let mut any_changed = false;
-
         for (name, rel_path, kind) in &docs {
             let rel_str = normalize_rel_path(rel_path);
-            seen_paths.insert(rel_str.clone());
+            seen.insert(rel_str.clone());
 
-            // Never run heavy PDF text extraction or read binary media bytes during bulk vault indexing.
             let content = if kind.is_binary() {
                 name.clone()
             } else {
                 let full_path = vault_root.join(rel_path);
-                let Ok(bytes) = std::fs::read(&full_path) else {
+                let Ok(bytes) = fs::read(&full_path) else {
                     continue;
                 };
                 if bytes.len() > 2 * 1024 * 1024 {
@@ -102,234 +382,510 @@ impl VaultDatabase {
                 String::from_utf8_lossy(&bytes).into_owned()
             };
 
-            if index_document_in_tx(&tx, name, &rel_str, *kind, &content)? {
+            let title = display_title(rel_path, *kind);
+            let hash = compute_content_hash(&content);
+            let unchanged = guard
+                .index
+                .notes
+                .get(&rel_str)
+                .is_some_and(|n| n.content_hash == hash && n.title == title);
+
+            if !unchanged {
+                let note = build_indexed_note(
+                    guard.index.notes.get(&rel_str).map(|n| n.id.clone()),
+                    title,
+                    rel_str.clone(),
+                    *kind,
+                    hash,
+                    &content,
+                );
+                guard.index.notes.insert(rel_str, note);
                 any_changed = true;
             }
             indexed_count += 1;
         }
 
-        let existing_paths: Vec<String> = {
-            let mut stmt = tx.prepare_cached("SELECT file_path FROM notes")?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            rows.collect::<Result<Vec<_>, _>>()?
-        };
-
-        for old_path in existing_paths {
-            if !seen_paths.contains(&old_path) {
-                NoteRepository::delete_by_path_in_tx(&tx, &old_path)?;
-                any_changed = true;
-            }
+        let before_len = guard.index.notes.len();
+        guard.index.notes.retain(|k, _| seen.contains(k));
+        if guard.index.notes.len() != before_len {
+            any_changed = true;
         }
 
         if any_changed {
-            LinkRepository::resolve_all_in_tx(&tx)?;
+            persist_index(&guard)?;
         }
-        tx.commit()?;
         Ok(indexed_count)
     }
 
-    /// Incrementally index or update a single document after creation or save.
+    /// Index or update a single document in `.oryntia/index.json`.
     pub fn index_document(
         &self,
         rel_path: &Path,
         kind: DocumentKind,
         content: &str,
     ) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
         let rel_str = normalize_rel_path(rel_path);
         let title = display_title(rel_path, kind);
+        let hash = compute_content_hash(content);
 
-        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let tx = conn.transaction()?;
-        index_document_in_tx(&tx, &title, &rel_str, kind, content)?;
-        LinkRepository::resolve_all_in_tx(&tx)?;
-        tx.commit()?;
-        Ok(())
+        if guard
+            .index
+            .notes
+            .get(&rel_str)
+            .is_some_and(|n| n.content_hash == hash && n.title == title)
+        {
+            return Ok(());
+        }
+
+        let existing_id = guard.index.notes.get(&rel_str).map(|n| n.id.clone());
+        let note = build_indexed_note(existing_id, title, rel_str.clone(), kind, hash, content);
+        guard.index.notes.insert(rel_str, note);
+        persist_index(&guard)
     }
 
-    /// Remove a single document from SQLite without scanning the vault.
+    /// Remove a document from `.oryntia/index.json`.
     pub fn delete_document(&self, rel_path: &Path) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
         let rel_str = normalize_rel_path(rel_path);
-        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let tx = conn.transaction()?;
-        NoteRepository::delete_by_path_in_tx(&tx, &rel_str)?;
-        LinkRepository::resolve_all_in_tx(&tx)?;
-        tx.commit()?;
-        Ok(())
+        let removed = guard.index.notes.remove(&rel_str).is_some();
+        guard.settings.recent_notes.retain(|r| r.file_path != rel_path);
+        if removed {
+            persist_index(&guard)?;
+        }
+        persist_settings(&guard)
     }
 
-    /// Remove all documents under a folder prefix from SQLite without scanning the vault.
+    /// Remove all indexed documents under a deleted folder prefix.
     pub fn delete_folder_prefix(&self, folder_rel: &Path) -> Result<(), StorageError> {
-        let prefix = format!("{}/%", normalize_rel_path(folder_rel).trim_end_matches('/'));
-        let mut conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let tx = conn.transaction()?;
-        tx.execute("DELETE FROM notes WHERE file_path LIKE ?1", params![prefix])?;
-        LinkRepository::resolve_all_in_tx(&tx)?;
-        tx.commit()?;
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let prefix = normalize_rel_path(folder_rel);
+        let prefix_slash = format!("{prefix}/");
+        let before = guard.index.notes.len();
+        guard
+            .index
+            .notes
+            .retain(|k, _| k != &prefix && !k.starts_with(&prefix_slash));
+        if guard.index.notes.len() != before {
+            persist_index(&guard)?;
+        }
         Ok(())
     }
 
-    /// List all indexed documents.
     pub fn list_notes(&self) -> Result<Vec<NoteSummary>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        NoteRepository::list_all(&conn)
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let mut list: Vec<NoteSummary> = guard
+            .index
+            .notes
+            .values()
+            .map(|n| NoteSummary {
+                id: n.id.clone(),
+                title: n.title.clone(),
+                file_path: PathBuf::from(&n.file_path),
+                doc_kind: n.doc_kind.clone(),
+            })
+            .collect();
+        list.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        Ok(list)
     }
 
-    /// Full-text search across indexed titles, paths, and document bodies using SQLite FTS5.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        NoteRepository::search_fts(&conn, query, limit)
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let q_lower = trimmed.to_ascii_lowercase();
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let mut hits = Vec::new();
+
+        for n in guard.index.notes.values() {
+            let title_match = n.title.to_ascii_lowercase().contains(&q_lower);
+            let tag_match = n.tags.iter().any(|t| t.to_ascii_lowercase().contains(&q_lower));
+            let alias_match = n
+                .aliases
+                .iter()
+                .any(|a| a.to_ascii_lowercase().contains(&q_lower));
+            let body_pos = n.searchable_text.to_ascii_lowercase().find(&q_lower);
+
+            if title_match || tag_match || alias_match || body_pos.is_some() {
+                let snippet = if let Some(pos) = body_pos {
+                    extract_snippet(&n.searchable_text, pos, q_lower.len())
+                } else {
+                    n.title.clone()
+                };
+                hits.push(SearchHit {
+                    note_id: n.id.clone(),
+                    title: n.title.clone(),
+                    file_path: PathBuf::from(&n.file_path),
+                    doc_kind: n.doc_kind.clone(),
+                    snippet,
+                });
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
     }
 
-    /// Return all incoming WikiLinks (backlinks) pointing to the given document path.
     pub fn backlinks_for(&self, rel_path: &Path) -> Result<Vec<BacklinkRecord>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        LinkRepository::backlinks_for(&conn, &normalize_rel_path(rel_path))
+        let target_rel = normalize_rel_path(rel_path);
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let resolver = NoteResolver::from_notes(&guard.index.notes);
+
+        let mut out = Vec::new();
+        for note in guard.index.notes.values() {
+            if note.file_path == target_rel {
+                continue;
+            }
+            for (raw_target, _) in &note.outgoing_links {
+                if resolver.resolve(raw_target).as_deref() == Some(target_rel.as_str()) {
+                    out.push(BacklinkRecord {
+                        source_title: note.title.clone(),
+                        source_path: PathBuf::from(&note.file_path),
+                        target_text: raw_target.clone(),
+                    });
+                }
+            }
+        }
+        out.sort_by(|a, b| a.source_title.cmp(&b.source_title));
+        Ok(out)
     }
 
-    /// Return all outgoing WikiLinks from the given document path.
     pub fn outgoing_links_for(
         &self,
         rel_path: &Path,
     ) -> Result<Vec<OutgoingLinkRecord>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        LinkRepository::outgoing_for(&conn, &normalize_rel_path(rel_path))
-    }
+        let rel_str = normalize_rel_path(rel_path);
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let Some(note) = guard.index.notes.get(&rel_str) else {
+            return Ok(Vec::new());
+        };
+        let resolver = NoteResolver::from_notes(&guard.index.notes);
 
-    /// Return all resolved note-to-note edges for graph visualization.
-    pub fn all_resolved_edges(&self) -> Result<Vec<GraphEdge>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        LinkRepository::all_resolved_edges(&conn)
-    }
-
-    /// Return all tags associated with the given document path.
-    pub fn tags_for(&self, rel_path: &Path) -> Result<Vec<String>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        TagRepository::tags_for(&conn, &normalize_rel_path(rel_path))
-    }
-
-    /// Return all indexed tags across the vault with note counts.
-    pub fn all_tags(&self) -> Result<Vec<TagCount>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        TagRepository::all_tags(&conn)
-    }
-
-    /// Return all notes carrying a specific tag.
-    pub fn notes_with_tag(&self, tag: &str) -> Result<Vec<NoteSummary>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        TagRepository::notes_with_tag(&conn, tag)
-    }
-
-    /// Record that a note was opened in `recent_notes`.
-    pub fn record_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        NoteRepository::record_recent(&conn, &normalize_rel_path(rel_path))
-    }
-
-    /// Fetch recently opened notes.
-    pub fn recent_notes(&self, limit: usize) -> Result<Vec<RecentNoteRecord>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        NoteRepository::recent_notes(&conn, limit)
-    }
-
-    /// Remove a note from `recent_notes` by relative path.
-    pub fn remove_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let norm = normalize_rel_path(rel_path);
-        conn.execute(
-            "DELETE FROM recent_notes
-             WHERE note_id IN (SELECT id FROM notes WHERE file_path = ?1)",
-            params![norm],
-        )?;
-        Ok(())
-    }
-
-    /// Read a persisted setting from SQLite.
-    pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        SettingsRepository::get(&conn, key)
-    }
-
-    /// Persist a setting in SQLite.
-    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        SettingsRepository::set(&conn, key, value)
-    }
-
-    /// Record an opened vault in the `vaults` table.
-    pub fn record_vault_open(&self, name: &str, root_path: &Path) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let path_str = root_path.to_string_lossy().replace('\\', "/");
-        let id = Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO vaults (id, name, root_path, last_opened_at)
-             VALUES (?1, ?2, ?3, datetime('now'))
-             ON CONFLICT(root_path) DO UPDATE SET
-               name = excluded.name,
-               last_opened_at = datetime('now')",
-            params![id, name, path_str],
-        )?;
-        Ok(())
-    }
-
-    /// List all known vaults ordered by most recently opened.
-    pub fn list_vaults(&self) -> Result<Vec<VaultEntry>, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let mut stmt =
-            conn.prepare("SELECT id, name, root_path FROM vaults ORDER BY last_opened_at DESC")?;
-        let rows = stmt.query_map([], |row| {
-            let path_str: String = row.get(2)?;
-            Ok(VaultEntry {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                root_path: PathBuf::from(path_str),
+        Ok(note
+            .outgoing_links
+            .iter()
+            .map(|(raw_target, heading)| {
+                let resolved_path = resolver.resolve(raw_target).map(PathBuf::from);
+                OutgoingLinkRecord {
+                    target_text: raw_target.clone(),
+                    resolved: resolved_path.is_some(),
+                    target_path: resolved_path,
+                    heading: heading.clone(),
+                }
             })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+            .collect())
     }
 
-    /// Remove a folder from the known `vaults` list without deleting files on disk.
+    pub fn all_resolved_edges(&self) -> Result<Vec<GraphEdge>, StorageError> {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let resolver = NoteResolver::from_notes(&guard.index.notes);
+        let mut seen = HashSet::new();
+        let mut edges = Vec::new();
+
+        for source in guard.index.notes.values() {
+            for (raw_target, _) in &source.outgoing_links {
+                if let Some(target_rel) = resolver.resolve(raw_target) {
+                    if target_rel == source.file_path {
+                        continue;
+                    }
+                    if let Some(target) = guard.index.notes.get(&target_rel) {
+                        let key = (source.file_path.clone(), target.file_path.clone());
+                        if seen.insert(key) {
+                            edges.push(GraphEdge {
+                                source_title: source.title.clone(),
+                                source_path: PathBuf::from(&source.file_path),
+                                target_title: target.title.clone(),
+                                target_path: PathBuf::from(&target.file_path),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        Ok(edges)
+    }
+
+    pub fn tags_for(&self, rel_path: &Path) -> Result<Vec<String>, StorageError> {
+        let rel_str = normalize_rel_path(rel_path);
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        Ok(guard
+            .index
+            .notes
+            .get(&rel_str)
+            .map(|n| n.tags.clone())
+            .unwrap_or_default())
+    }
+
+    pub fn all_tags(&self) -> Result<Vec<TagCount>, StorageError> {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for note in guard.index.notes.values() {
+            for tag in &note.tags {
+                *counts.entry(tag.clone()).or_insert(0) += 1;
+            }
+        }
+        let mut list: Vec<TagCount> = counts
+            .into_iter()
+            .map(|(name, count)| TagCount { name, count })
+            .collect();
+        list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+        Ok(list)
+    }
+
+    pub fn notes_with_tag(&self, tag: &str) -> Result<Vec<NoteSummary>, StorageError> {
+        let tag_lower = tag.trim().trim_start_matches('#').to_ascii_lowercase();
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let mut out: Vec<NoteSummary> = guard
+            .index
+            .notes
+            .values()
+            .filter(|n| n.tags.iter().any(|t| t.to_ascii_lowercase() == tag_lower))
+            .map(|n| NoteSummary {
+                id: n.id.clone(),
+                title: n.title.clone(),
+                file_path: PathBuf::from(&n.file_path),
+                doc_kind: n.doc_kind.clone(),
+            })
+            .collect();
+        out.sort_by(|a, b| a.title.cmp(&b.title));
+        Ok(out)
+    }
+
+    pub fn record_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
+        let rel_str = normalize_rel_path(rel_path);
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let title = guard
+            .index
+            .notes
+            .get(&rel_str)
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| {
+                rel_path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Untitled")
+                    .to_string()
+            });
+
+        let now = unix_timestamp_string();
+        let prev_count = guard
+            .settings
+            .recent_notes
+            .iter()
+            .find(|r| r.file_path == rel_path)
+            .map(|r| r.open_count)
+            .unwrap_or(0);
+
+        guard
+            .settings
+            .recent_notes
+            .retain(|r| r.file_path != rel_path);
+        guard.settings.recent_notes.insert(
+            0,
+            RecentNoteRecord {
+                title,
+                file_path: rel_path.to_path_buf(),
+                opened_at: now,
+                open_count: prev_count + 1,
+            },
+        );
+        guard.settings.recent_notes.truncate(20);
+        persist_settings(&guard)
+    }
+
+    pub fn recent_notes(&self, limit: usize) -> Result<Vec<RecentNoteRecord>, StorageError> {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        Ok(guard
+            .settings
+            .recent_notes
+            .iter()
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    pub fn remove_recent_note(&self, rel_path: &Path) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard
+            .settings
+            .recent_notes
+            .retain(|r| r.file_path != rel_path);
+        persist_settings(&guard)
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, StorageError> {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        Ok(guard.settings.settings.get(key).cloned())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard
+            .settings
+            .settings
+            .insert(key.to_string(), value.to_string());
+        persist_settings(&guard)
+    }
+
+    pub fn record_vault_open(&self, name: &str, root_path: &Path) -> Result<(), StorageError> {
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard
+            .settings
+            .vaults
+            .retain(|v| v.root_path != root_path);
+        guard.settings.vaults.insert(
+            0,
+            VaultEntry {
+                name: name.to_string(),
+                root_path: root_path.to_path_buf(),
+                last_opened: unix_timestamp_string(),
+            },
+        );
+        persist_settings(&guard)
+    }
+
+    pub fn list_vaults(&self) -> Result<Vec<VaultEntry>, StorageError> {
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        Ok(guard
+            .settings
+            .vaults
+            .iter()
+            .filter(|v| v.root_path.exists())
+            .cloned()
+            .collect())
+    }
+
     pub fn remove_vault(&self, root_path: &Path) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let path_str = root_path.to_string_lossy().replace('\\', "/");
-        conn.execute("DELETE FROM vaults WHERE root_path = ?1", params![path_str])?;
-        Ok(())
+        let mut guard = self.inner.lock().expect("JSON store mutex poisoned");
+        guard
+            .settings
+            .vaults
+            .retain(|v| v.root_path != root_path);
+        persist_settings(&guard)
     }
 
-    /// Optimize SQLite query planner statistics and compact the database file.
     pub fn optimize(&self) -> Result<(), StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        conn.execute_batch("PRAGMA optimize; VACUUM;")?;
-        Ok(())
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        persist_index(&guard)?;
+        persist_settings(&guard)
     }
 
-    /// Return aggregate SQLite index statistics.
     pub fn stats(&self) -> Result<VaultStats, StorageError> {
-        let conn = self.conn.lock().expect("SQLite mutex poisoned");
-        let notes_count: i64 = conn.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
-        let links_count: i64 = conn.query_row("SELECT COUNT(*) FROM links", [], |r| r.get(0))?;
-        let tags_count: i64 = conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0))?;
+        let guard = self.inner.lock().expect("JSON store mutex poisoned");
+        let notes_count = guard.index.notes.len();
+        let links_count = guard
+            .index
+            .notes
+            .values()
+            .map(|n| n.outgoing_links.len())
+            .sum();
+        let mut uniq_tags = HashSet::new();
+        for n in guard.index.notes.values() {
+            for t in &n.tags {
+                uniq_tags.insert(t.as_str());
+            }
+        }
         Ok(VaultStats {
-            notes_count: notes_count as usize,
-            links_count: links_count as usize,
-            tags_count: tags_count as usize,
+            notes_count,
+            links_count,
+            tags_count: uniq_tags.len(),
         })
     }
 }
 
-fn index_document_in_tx(
-    tx: &Transaction<'_>,
-    title: &str,
-    rel_path: &str,
-    kind: DocumentKind,
-    content: &str,
-) -> Result<bool, StorageError> {
-    let hash = compute_hash(content);
-    if NoteRepository::is_hash_unchanged_in_tx(tx, rel_path, &hash)? {
-        return Ok(false);
+struct NoteResolver {
+    by_rel_lower: HashMap<String, String>,
+    by_stem_lower: HashMap<String, String>,
+    by_alias_lower: HashMap<String, String>,
+}
+
+impl NoteResolver {
+    fn from_notes(notes: &BTreeMap<String, IndexedNote>) -> Self {
+        let mut by_rel_lower = HashMap::with_capacity(notes.len());
+        let mut by_stem_lower = HashMap::with_capacity(notes.len());
+        let mut by_alias_lower = HashMap::new();
+
+        for n in notes.values() {
+            let rel_l = n.file_path.to_ascii_lowercase();
+            by_rel_lower.insert(rel_l.clone(), n.file_path.clone());
+            if let Some(stem) = Path::new(&n.file_path).file_stem().and_then(|s| s.to_str()) {
+                by_stem_lower
+                    .entry(stem.to_ascii_lowercase())
+                    .or_insert_with(|| n.file_path.clone());
+            }
+            for alias in &n.aliases {
+                by_alias_lower
+                    .entry(alias.to_ascii_lowercase())
+                    .or_insert_with(|| n.file_path.clone());
+            }
+        }
+
+        Self {
+            by_rel_lower,
+            by_stem_lower,
+            by_alias_lower,
+        }
     }
 
-    let note_id = NoteRepository::upsert_in_tx(tx, title, rel_path, kind, &hash, content)?;
+    fn resolve(&self, raw_target: &str) -> Option<String> {
+        let target_part = raw_target.split('|').next().unwrap_or(raw_target).trim();
+        let note_part = target_part.split('#').next().unwrap_or(target_part).trim();
+        if note_part.is_empty() {
+            return None;
+        }
+        let lower = note_part.to_ascii_lowercase();
+        self.by_rel_lower
+            .get(&lower)
+            .or_else(|| self.by_rel_lower.get(&format!("{lower}.md")))
+            .or_else(|| self.by_stem_lower.get(&lower))
+            .or_else(|| self.by_alias_lower.get(&lower))
+            .cloned()
+    }
+}
 
+fn load_json_or_default<T: serde::de::DeserializeOwned + Default>(
+    path: &Path,
+) -> Result<T, StorageError> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let raw = fs::read_to_string(path)?;
+    if raw.trim().is_empty() {
+        return Ok(T::default());
+    }
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+fn save_json<T: Serialize>(path: &Path, data: &T) -> Result<(), StorageError> {
+    let json = serde_json::to_string_pretty(data)?;
+    fs::write(path, json)?;
+    Ok(())
+}
+
+fn persist_index(guard: &JsonStoreInner) -> Result<(), StorageError> {
+    if let Some(ref p) = guard.index_path {
+        save_json(p, &guard.index)?;
+    }
+    Ok(())
+}
+
+fn persist_settings(guard: &JsonStoreInner) -> Result<(), StorageError> {
+    if let Some(ref p) = guard.settings_path {
+        save_json(p, &guard.settings)?;
+    }
+    Ok(())
+}
+
+fn build_indexed_note(
+    existing_id: Option<String>,
+    title: String,
+    file_path: String,
+    kind: DocumentKind,
+    content_hash: String,
+    content: &str,
+) -> IndexedNote {
     let blocks = parse_document_blocks(kind, content);
     let mut extracted_tags: Vec<String> = Vec::new();
     let mut extracted_aliases: Vec<String> = Vec::new();
@@ -362,11 +918,28 @@ fn index_document_in_tx(
         }
     }
 
-    TagRepository::replace_for_note_in_tx(tx, &note_id, extracted_tags)?;
-    NoteRepository::replace_aliases_in_tx(tx, &note_id, &extracted_aliases)?;
-    LinkRepository::replace_outgoing_in_tx(tx, &note_id, &extracted_links)?;
+    let mut dedup_tags = Vec::new();
+    let mut seen_tags = HashSet::new();
+    for t in extracted_tags {
+        let lower = t.to_ascii_lowercase();
+        if seen_tags.insert(lower) {
+            dedup_tags.push(t);
+        }
+    }
 
-    Ok(true)
+    let searchable_text: String = content.chars().take(16_384).collect();
+
+    IndexedNote {
+        id: existing_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+        title,
+        file_path,
+        doc_kind: kind.badge_label().to_string(),
+        content_hash,
+        searchable_text,
+        tags: dedup_tags,
+        aliases: extracted_aliases,
+        outgoing_links: extracted_links,
+    }
 }
 
 fn collect_yaml_list_or_csv(
@@ -441,12 +1014,14 @@ fn collect_inline_tags(spans: &[InlineSpan], out: &mut Vec<String>) {
 fn collect_docs(nodes: &[VaultNode], out: &mut Vec<(String, PathBuf, DocumentKind)>) {
     for node in nodes {
         match node {
-            VaultNode::Folder { children, .. } => collect_docs(children, out),
             VaultNode::Note {
                 name,
                 relative_path,
                 kind,
-            } => out.push((name.clone(), relative_path.clone(), *kind)),
+            } => {
+                out.push((name.clone(), relative_path.clone(), *kind));
+            }
+            VaultNode::Folder { children, .. } => collect_docs(children, out),
         }
     }
 }
@@ -471,79 +1046,104 @@ fn display_title(rel_path: &Path, kind: DocumentKind) -> String {
     }
 }
 
-fn compute_hash(content: &str) -> String {
-    let mut hasher = DefaultHasher::new();
-    content.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+fn compute_content_hash(content: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in content.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn extract_snippet(text: &str, match_pos: usize, match_len: usize) -> String {
+    let start = text[..match_pos]
+        .char_indices()
+        .rev()
+        .nth(24)
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let end = text[match_pos + match_len..]
+        .char_indices()
+        .nth(48)
+        .map(|(i, _)| match_pos + match_len + i)
+        .unwrap_or(text.len());
+    text[start..end].replace('\n', " ").trim().to_string()
+}
+
+fn unix_timestamp_string() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use tempfile::tempdir;
 
     #[test]
     fn rebuild_indexes_notes_aliases_links_tags_and_graph_edges() {
-        let dir = tempdir().unwrap();
-        VaultManager::open_vault(dir.path()).unwrap();
+        let dir = tempdir().expect("tempdir");
+        let root = dir.path();
 
-        fs::write(
-            dir.path().join("Rust.md"),
-            "---\ntags:\n  - programming\n  - rust\n---\n\n# Rust\n\nMemory safety with [[Borrow Checker]].\n",
+        VaultManager::open_vault(root).expect("open vault");
+        VaultManager::save_note(
+            root,
+            Path::new("Rust.md"),
+            "---\ntags:\n  - systems\naliases: [RustLang]\n---\n# Rust\nSee [[Ownership|Memory Ownership]] and #programming.\n",
         )
-        .unwrap();
-        fs::write(
-            dir.path().join("Ownership.md"),
-            "---\naliases: [Borrow Checker]\n---\n\n# Ownership\n\nCore concept in [[Rust]] and #systems.\n",
+        .expect("write Rust.md");
+        VaultManager::save_note(
+            root,
+            Path::new("Ownership.md"),
+            "# Ownership\nRelated: [[RustLang]] and [[MissingNote]].\n",
         )
-        .unwrap();
+        .expect("write Ownership.md");
 
-        let db = VaultDatabase::open(dir.path()).unwrap();
-        let count = db.rebuild_index(dir.path()).unwrap();
+        let db = VaultDatabase::open(root).expect("open json store");
+        let count = db.rebuild_index(root).expect("rebuild");
         assert_eq!(count, 2);
 
-        // Search via FTS5
-        let hits = db.search("Memory", 10).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].title, "Rust");
+        // Verify .oryntia JSON files exist and are valid JSON
+        assert!(root.join(".oryntia").join("index.json").is_file());
+        assert!(root.join(".oryntia").join("settings.json").is_file());
 
-        // Backlinks resolved via alias [[Borrow Checker]] -> Ownership.md
-        let backlinks = db.backlinks_for(Path::new("Ownership.md")).unwrap();
+        let backlinks = db.backlinks_for(Path::new("Ownership.md")).expect("backlinks");
         assert_eq!(backlinks.len(), 1);
         assert_eq!(backlinks[0].source_title, "Rust");
 
-        // Graph edges
-        let edges = db.all_resolved_edges().unwrap();
+        let alias_backlinks = db.backlinks_for(Path::new("Rust.md")).expect("alias backlinks");
+        assert_eq!(alias_backlinks.len(), 1);
+        assert_eq!(alias_backlinks[0].source_title, "Ownership");
+
+        let outgoing = db.outgoing_links_for(Path::new("Ownership.md")).expect("outgoing");
+        assert_eq!(outgoing.len(), 2);
+        assert!(outgoing.iter().any(|l| l.resolved && l.target_text == "RustLang"));
+        assert!(outgoing.iter().any(|l| !l.resolved && l.target_text == "MissingNote"));
+
+        let edges = db.all_resolved_edges().expect("edges");
         assert_eq!(edges.len(), 2);
 
-        // Tag filtering
-        let rust_tagged = db.notes_with_tag("rust").unwrap();
-        assert_eq!(rust_tagged.len(), 1);
-        assert_eq!(rust_tagged[0].title, "Rust");
+        let hits = db.search("Memory", 10).expect("search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Rust");
 
-        // Stats
-        let stats = db.stats().unwrap();
-        assert_eq!(stats.notes_count, 2);
-        assert_eq!(stats.links_count, 2);
-        assert_eq!(stats.tags_count, 3);
+        let tags = db.all_tags().expect("tags");
+        assert!(tags.iter().any(|t| t.name == "systems" && t.count == 1));
+        assert!(tags.iter().any(|t| t.name == "programming" && t.count == 1));
     }
 
     #[test]
     fn settings_and_recent_notes_persist() {
-        let dir = tempdir().unwrap();
-        VaultManager::open_vault(dir.path()).unwrap();
-        fs::write(dir.path().join("Note.md"), "# Note\n").unwrap();
+        let db = VaultDatabase::open_in_memory().expect("in-memory store");
+        db.set_setting("theme", "dark").expect("set setting");
+        assert_eq!(db.get_setting("theme").expect("get").as_deref(), Some("dark"));
 
-        let db = VaultDatabase::open(dir.path()).unwrap();
-        db.rebuild_index(dir.path()).unwrap();
-
-        db.set_setting("theme", "dark").unwrap();
-        assert_eq!(db.get_setting("theme").unwrap().as_deref(), Some("dark"));
-
-        db.record_recent_note(Path::new("Note.md")).unwrap();
-        let recent = db.recent_notes(5).unwrap();
-        assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].title, "Note");
+        db.record_recent_note(Path::new("Notes/Hello.md")).expect("recent 1");
+        db.record_recent_note(Path::new("Notes/Hello.md")).expect("recent 2");
+        let recents = db.recent_notes(5).expect("list recents");
+        assert_eq!(recents.len(), 1);
+        assert_eq!(recents[0].open_count, 2);
     }
 }

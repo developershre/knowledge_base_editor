@@ -1,10 +1,10 @@
 use thiserror::Error;
 
-/// Storage layer error type for SQLite operations.
+/// Storage layer error type for `.oryntia` JSON storage operations.
 #[derive(Debug, Error)]
 pub enum StorageError {
-    #[error("SQLite error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
+    #[error("JSON error: {0}")]
+    Json(#[from] serde_json::Error),
 
     #[error("Core error: {0}")]
     Core(#[from] mindvault_core::CoreError),

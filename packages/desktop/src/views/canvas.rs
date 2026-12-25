@@ -8,9 +8,9 @@ use mindvault_core::{
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::icons::{
-    ArrowDiagonalIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, ChevronDownIcon, CloseIcon,
-    CopyIcon, CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon,
-    PlusIcon, RectangleIcon, SaveIcon, SlashIcon, TypeIcon,
+    ArrowDiagonalIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CloseIcon, CopyIcon,
+    CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon, PlusIcon,
+    RectangleIcon, SlashIcon, TypeIcon,
 };
 
 use crate::state::{ActivePage, WorkspaceState};
@@ -319,9 +319,6 @@ pub fn CanvasView() -> Element {
     let mut right_sheet = use_signal(|| Option::<RightClickSheet>::None);
     let mut dock_menu = use_signal(|| Option::<&'static str>::None);
     let mut canvas_title_draft = use_signal(String::new);
-    let mut last_move_tool = use_signal(|| CanvasTool::Select);
-    let mut last_shape_tool = use_signal(|| CanvasTool::Rect);
-    let mut last_conn_tool = use_signal(|| CanvasTool::Arrow);
 
     if is_canvas_file && loaded_path() != active_path {
         loaded_path.set(active_path.clone());
@@ -495,6 +492,21 @@ pub fn CanvasView() -> Element {
                             sync_to_state();
                         }
                     }
+                    Key::Character(ref ch) if ctrl && ch.eq_ignore_ascii_case("d") => {
+                        e.prevent_default();
+                        if let Some(node_id) = selected_node() {
+                            let orig_opt = doc.read().nodes.iter().find(|n| n.id == node_id).cloned();
+                            if let Some(mut copy) = orig_opt {
+                                let new_id = next_id("node");
+                                copy.id = new_id.clone();
+                                copy.x += 28.0;
+                                copy.y += 28.0;
+                                doc.write().nodes.push(copy);
+                                selected_node.set(Some(new_id));
+                                sync_to_state();
+                            }
+                        }
+                    }
                     Key::Character(ref ch) if !ctrl && ch.eq_ignore_ascii_case("v") => tool.set(CanvasTool::Select),
                     Key::Character(ref ch) if !ctrl && ch.eq_ignore_ascii_case("h") => tool.set(CanvasTool::Pan),
                     Key::Character(ref ch) if !ctrl && ch.eq_ignore_ascii_case("r") => tool.set(CanvasTool::Rect),
@@ -537,23 +549,27 @@ pub fn CanvasView() -> Element {
                 }
             },
 
-            // Minimal Top Header
-            div { class: "h-9 shrink-0 border-b border-border bg-sidebar/95 px-3 flex items-center justify-between gap-2",
-                div { class: "flex items-center gap-2 min-w-0",
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        class: "h-7 px-2 text-xs gap-1",
+            // Full-Bleed Infinite Vector Artboard
+            div {
+                class: "relative flex-1 min-w-0 min-h-0 overflow-hidden",
+                style: "background-color: {canvas_bg};",
+
+                // Floating Top-Left Pill (Notes + Title + New Canvas)
+                div { class: "absolute top-3 left-3 z-20 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 px-2 py-1 shadow-md backdrop-blur text-xs",
+                    button {
+                        r#type: "button",
+                        title: "Back to Notes",
+                        class: "h-7 px-2 rounded-md inline-flex items-center gap-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                         onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        ArrowLeftIcon { size: 14 }
+                        ArrowLeftIcon { size: 13 }
                         "Notes"
                     }
-                    div { class: "h-4 w-px bg-border" }
+                    div { class: "h-4 w-px bg-border/80" }
                     if is_canvas_file {
                         input {
                             r#type: "text",
                             title: "Edit title to rename canvas file",
-                            class: "min-w-28 max-w-48 rounded px-1.5 py-0.5 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground outline-none truncate",
+                            class: "min-w-24 max-w-44 rounded px-1.5 py-0.5 bg-transparent hover:bg-muted/60 focus:bg-muted/80 focus:ring-1 focus:ring-primary text-xs font-medium text-foreground outline-none truncate",
                             value: "{canvas_title_draft}",
                             oninput: move |e| {
                                 let val = e.value();
@@ -573,79 +589,93 @@ pub fn CanvasView() -> Element {
                             },
                         }
                     } else {
-                        span { class: "text-xs font-medium text-foreground truncate max-w-44",
+                        span { class: "px-1.5 text-xs font-medium text-foreground truncate max-w-40",
                             "{canvas_title}"
                         }
                     }
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        class: "h-7 px-2 text-xs gap-1",
+                    button {
+                        r#type: "button",
+                        title: "New Canvas",
+                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                         onclick: move |_| {
                             state.create_untitled_canvas();
                         },
                         PlusIcon { size: 14 }
-                        "New"
                     }
                 }
 
-                div { class: "flex items-center gap-1",
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        class: "h-7 w-7 p-0 text-xs",
+                // Floating Top-Right Pill (Zoom + Fit + Grid + Save)
+                div { class: "absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-border/80 bg-card/90 px-1.5 py-1 shadow-md backdrop-blur text-xs",
+                    button {
+                        r#type: "button",
+                        title: "Zoom out",
+                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                         onclick: move |_| zoom.set((zoom() - 0.15).clamp(0.25, 4.0)),
-                        "-"
+                        "−"
                     }
-                    span { class: "w-10 text-center text-[11px] font-mono text-muted-foreground",
-                        "{zoom_pct}%"
-                    }
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        class: "h-7 w-7 p-0 text-xs",
-                        onclick: move |_| zoom.set((zoom() + 0.15).clamp(0.25, 4.0)),
-                        "+"
-                    }
-                    Button {
-                        variant: ButtonVariant::Ghost,
-                        size: ButtonSize::Sm,
-                        class: "h-7 px-2 text-xs",
+                    button {
+                        r#type: "button",
+                        title: "Reset zoom (100%)",
+                        class: "h-7 px-1.5 rounded-md text-[11px] font-mono text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                         onclick: move |_| {
                             pan.set(Vec2::new(80.0, 60.0));
                             zoom.set(1.0);
                         },
-                        "100%"
+                        "{zoom_pct}%"
                     }
-                    div { class: "h-4 w-px bg-border mx-0.5" }
-                    if is_canvas_file {
-                        Button {
-                            variant: if (state.is_dirty)() { ButtonVariant::Primary } else { ButtonVariant::Secondary },
-                            size: ButtonSize::Sm,
-                            class: "h-7 px-2.5 text-xs gap-1",
-                            onclick: move |_| state.save_active_note(),
-                            SaveIcon { size: 14 }
-                            "Save"
-                        }
-                    } else {
-                        Button {
-                            variant: ButtonVariant::Primary,
-                            size: ButtonSize::Sm,
-                            class: "h-7 px-2.5 text-xs gap-1",
-                            onclick: move |_| {
-                                state.create_untitled_canvas();
-                            },
-                            SaveIcon { size: 14 }
-                            "Create File"
-                        }
+                    button {
+                        r#type: "button",
+                        title: "Zoom in",
+                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                        onclick: move |_| zoom.set((zoom() + 0.15).clamp(0.25, 4.0)),
+                        "+"
+                    }
+                    button {
+                        r#type: "button",
+                        title: "Fit all nodes to view",
+                        class: "h-7 px-2 rounded-md text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                        onclick: move |_| {
+                            let nodes = doc.read().nodes.clone();
+                            if nodes.is_empty() {
+                                pan.set(Vec2::new(80.0, 60.0));
+                                zoom.set(1.0);
+                            } else {
+                                let mut min_x = f64::MAX;
+                                let mut min_y = f64::MAX;
+                                let mut max_x = f64::MIN;
+                                let mut max_y = f64::MIN;
+                                for n in &nodes {
+                                    min_x = min_x.min(n.x);
+                                    min_y = min_y.min(n.y);
+                                    max_x = max_x.max(n.x + n.width);
+                                    max_y = max_y.max(n.y + n.height);
+                                }
+                                let content_w = (max_x - min_x).max(120.0);
+                                let content_h = (max_y - min_y).max(120.0);
+                                let fit_z = (720.0 / content_w).min(460.0 / content_h).clamp(0.3, 1.5);
+                                zoom.set(fit_z);
+                                pan.set(Vec2::new(100.0 - min_x * fit_z, 90.0 - min_y * fit_z));
+                            }
+                        },
+                        "Fit"
+                    }
+                    div { class: "h-4 w-px bg-border/80 mx-0.5" }
+                    button {
+                        r#type: "button",
+                        title: "Toggle Dot Grid",
+                        class: if show_grid {
+                            "h-7 w-7 rounded-md inline-flex items-center justify-center bg-accent text-foreground cursor-pointer"
+                        } else {
+                            "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                        },
+                        onclick: move |_| {
+                            let cur = doc.read().show_grid;
+                            doc.write().show_grid = !cur;
+                            sync_to_state();
+                        },
+                        GridIcon { size: 14 }
                     }
                 }
-            }
-
-            // Full-Bleed Infinite Vector Artboard
-            div {
-                class: "relative flex-1 min-w-0 min-h-0 overflow-hidden",
-                style: "background-color: {canvas_bg};",
 
                 svg {
                     class: "{svg_layer_cls}",
@@ -2082,227 +2112,114 @@ pub fn CanvasView() -> Element {
                     }
                 }
 
-                // Figma UI3 Floating Bottom Tool Dock
+                // Quick-Action Bar for Selected Node + Simplified 1-Click Bottom Tool Dock
                 {
-                    let move_active = matches!(current_tool, CanvasTool::Select | CanvasTool::Pan);
-                    let move_icon_tool = if move_active { current_tool } else { last_move_tool() };
-                    let frame_active = current_tool == CanvasTool::RoundedRect;
-                    let shape_active = matches!(current_tool, CanvasTool::Rect | CanvasTool::Ellipse | CanvasTool::Diamond);
-                    let shape_icon_tool = if shape_active { current_tool } else { last_shape_tool() };
-                    let conn_active = matches!(current_tool, CanvasTool::Line | CanvasTool::Arrow);
-                    let conn_icon_tool = if conn_active { current_tool } else { last_conn_tool() };
-                    let text_active = current_tool == CanvasTool::Text;
-                    let open_menu = dock_menu();
-
+                    let sel_id = selected_node();
                     rsx! {
-                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-lg border border-white/10 bg-[#2c2c2c]/95 px-2 py-1.5 shadow-2xl backdrop-blur text-zinc-200",
-
-                            // Group 1: Move / Hand
-                            div { class: "relative flex items-center",
-                                button {
-                                    r#type: "button",
-                                    title: "Move (V) / Hand (H)",
-                                    class: if move_active {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
-                                    } else {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
-                                    },
-                                    onclick: move |_| {
-                                        dock_menu.set(None);
-                                        tool.set(move_icon_tool);
-                                    },
-                                    ToolIcon { tool: move_icon_tool }
-                                }
-                                button {
-                                    r#type: "button",
-                                    title: "Move & Hand tools",
-                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
-                                    onclick: move |_| {
-                                        dock_menu.set(if open_menu == Some("move") { None } else { Some("move") });
-                                    },
-                                    ChevronDownIcon { size: 16 }
-                                }
-                                if open_menu == Some("move") {
-                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_move_tool.set(CanvasTool::Select);
-                                                tool.set(CanvasTool::Select);
-                                                dock_menu.set(None);
-                                            },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Select } "Move" }
-                                            span { class: "text-[10px] opacity-70", "V" }
+                        if let Some(nid) = sel_id {
+                            if editing_node().is_none() && right_sheet().is_none() {
+                                div { class: "absolute bottom-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-xl border border-border/80 bg-card/95 px-2.5 py-1.5 shadow-xl backdrop-blur text-xs",
+                                    for sw in SWATCH_COLORS {
+                                        {
+                                            let nid_c = nid.clone();
+                                            rsx! {
+                                                button {
+                                                    r#type: "button",
+                                                    title: "Color {sw}",
+                                                    style: "background-color: {sw};",
+                                                    class: "h-4 w-4 rounded-full border border-border hover:scale-110 transition-transform cursor-pointer",
+                                                    onclick: move |_| {
+                                                        let mut d = doc.write();
+                                                        if let Some(node) = d.nodes.iter_mut().find(|n| n.id == nid_c) {
+                                                            node.fill_color = Some(sw.to_string());
+                                                        }
+                                                        drop(d);
+                                                        sync_to_state();
+                                                    },
+                                                }
+                                            }
                                         }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_move_tool.set(CanvasTool::Pan);
-                                                tool.set(CanvasTool::Pan);
-                                                dock_menu.set(None);
-                                            },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Pan } "Hand tool" }
-                                            span { class: "text-[10px] opacity-70", "H" }
+                                    }
+                                    div { class: "h-4 w-px bg-border mx-0.5" }
+                                    {
+                                        let nid_dup = nid.clone();
+                                        let nid_del = nid.clone();
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                title: "Duplicate (Ctrl+D)",
+                                                class: "h-6 px-2 rounded-md inline-flex items-center gap-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                                                onclick: move |_| {
+                                                    let orig_opt = doc.read().nodes.iter().find(|n| n.id == nid_dup).cloned();
+                                                    if let Some(mut copy) = orig_opt {
+                                                        let new_id = next_id("node");
+                                                        copy.id = new_id.clone();
+                                                        copy.x += 28.0;
+                                                        copy.y += 28.0;
+                                                        doc.write().nodes.push(copy);
+                                                        selected_node.set(Some(new_id));
+                                                        sync_to_state();
+                                                    }
+                                                },
+                                                CopyIcon { size: 12 }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                title: "Delete (Del)",
+                                                class: "h-6 px-2 rounded-md inline-flex items-center gap-1 text-destructive hover:bg-destructive/15 cursor-pointer",
+                                                onclick: move |_| {
+                                                    let mut d = doc.write();
+                                                    d.nodes.retain(|n| n.id != nid_del);
+                                                    d.edges.retain(|ed| ed.from_node != nid_del && ed.to_node != nid_del);
+                                                    drop(d);
+                                                    selected_node.set(None);
+                                                    sync_to_state();
+                                                },
+                                                CloseIcon { size: 12 }
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            // Group 2: Frame / Rounded Box
-                            button {
-                                r#type: "button",
-                                title: "Frame / Rounded Box",
-                                class: if frame_active {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
-                                } else {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
-                                },
-                                onclick: move |_| {
-                                    dock_menu.set(None);
-                                    tool.set(CanvasTool::RoundedRect);
-                                },
-                                ToolIcon { tool: CanvasTool::RoundedRect }
-                            }
-
-                            // Group 3: Shapes
-                            div { class: "relative flex items-center",
-                                button {
-                                    r#type: "button",
-                                    title: "Shapes (R / O)",
-                                    class: if shape_active {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
-                                    } else {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
-                                    },
-                                    onclick: move |_| {
-                                        dock_menu.set(None);
-                                        tool.set(shape_icon_tool);
-                                    },
-                                    ToolIcon { tool: shape_icon_tool }
-                                }
-                                button {
-                                    r#type: "button",
-                                    title: "More shapes",
-                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
-                                    onclick: move |_| {
-                                        dock_menu.set(if open_menu == Some("shape") { None } else { Some("shape") });
-                                    },
-                                    ChevronDownIcon { size: 16 }
-                                }
-                                if open_menu == Some("shape") {
-                                    div { class: "absolute bottom-11 left-0 min-w-40 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
+                        div { class: "absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 rounded-xl border border-border/80 bg-card/95 px-2 py-1.5 shadow-2xl backdrop-blur",
+                            for (t, label) in [
+                                (CanvasTool::Select, "Select (V)"),
+                                (CanvasTool::Pan, "Pan (H)"),
+                                (CanvasTool::RoundedRect, "Card"),
+                                (CanvasTool::Rect, "Rectangle (R)"),
+                                (CanvasTool::Ellipse, "Circle (O)"),
+                                (CanvasTool::Diamond, "Diamond"),
+                                (CanvasTool::Text, "Text (T)"),
+                                (CanvasTool::Arrow, "Arrow (A)"),
+                                (CanvasTool::Line, "Line (L)"),
+                            ] {
+                                {
+                                    let active = current_tool == t;
+                                    rsx! {
                                         button {
                                             r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_shape_tool.set(CanvasTool::Rect);
-                                                tool.set(CanvasTool::Rect);
-                                                dock_menu.set(None);
+                                            title: "{label}",
+                                            class: if active {
+                                                "h-8 w-8 rounded-lg inline-flex items-center justify-center bg-primary text-primary-foreground shadow-sm cursor-pointer"
+                                            } else {
+                                                "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
                                             },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Rect } "Rectangle" }
-                                            span { class: "text-[10px] opacity-70", "R" }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
                                             onclick: move |_| {
-                                                last_shape_tool.set(CanvasTool::Ellipse);
-                                                tool.set(CanvasTool::Ellipse);
                                                 dock_menu.set(None);
+                                                tool.set(t);
                                             },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Ellipse } "Ellipse" }
-                                            span { class: "text-[10px] opacity-70", "O" }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_shape_tool.set(CanvasTool::Diamond);
-                                                tool.set(CanvasTool::Diamond);
-                                                dock_menu.set(None);
-                                            },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Diamond } "Diamond" }
+                                            ToolIcon { tool: t }
                                         }
                                     }
                                 }
                             }
-
-                            // Group 4: Connectors (Line / Arrow)
-                            div { class: "relative flex items-center",
-                                button {
-                                    r#type: "button",
-                                    title: "Line (L) / Arrow (A)",
-                                    class: if conn_active {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
-                                    } else {
-                                        "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
-                                    },
-                                    onclick: move |_| {
-                                        dock_menu.set(None);
-                                        tool.set(conn_icon_tool);
-                                    },
-                                    ToolIcon { tool: conn_icon_tool }
-                                }
-                                button {
-                                    r#type: "button",
-                                    title: "Line & Arrow tools",
-                                    class: "h-8 w-6 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white",
-                                    onclick: move |_| {
-                                        dock_menu.set(if open_menu == Some("conn") { None } else { Some("conn") });
-                                    },
-                                    ChevronDownIcon { size: 16 }
-                                }
-                                if open_menu == Some("conn") {
-                                    div { class: "absolute bottom-11 left-0 min-w-36 rounded-lg border border-white/10 bg-[#2c2c2c] p-1 shadow-xl text-xs",
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_conn_tool.set(CanvasTool::Line);
-                                                tool.set(CanvasTool::Line);
-                                                dock_menu.set(None);
-                                            },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Line } "Line" }
-                                            span { class: "text-[10px] opacity-70", "L" }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#0d99ff] hover:text-white",
-                                            onclick: move |_| {
-                                                last_conn_tool.set(CanvasTool::Arrow);
-                                                tool.set(CanvasTool::Arrow);
-                                                dock_menu.set(None);
-                                            },
-                                            span { class: "flex items-center gap-2", ToolIcon { tool: CanvasTool::Arrow } "Arrow" }
-                                            span { class: "text-[10px] opacity-70", "A" }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Group 5: Text
-                            button {
-                                r#type: "button",
-                                title: "Text (T)",
-                                class: if text_active {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#0d99ff] text-white"
-                                } else {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10"
-                                },
-                                onclick: move |_| {
-                                    dock_menu.set(None);
-                                    tool.set(CanvasTool::Text);
-                                },
-                                ToolIcon { tool: CanvasTool::Text }
-                            }
-
-                            // Group 6: Insert Image
+                            div { class: "h-5 w-px bg-border mx-0.5" }
                             button {
                                 r#type: "button",
                                 title: "Add Image",
-                                class: "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-200 hover:bg-white/10",
+                                class: "h-8 w-8 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
                                 onclick: move |_| {
                                     dock_menu.set(None);
                                     if let Some(src) = pick_image_data_uri() {
@@ -2326,25 +2243,6 @@ pub fn CanvasView() -> Element {
                                     }
                                 },
                                 ImageIcon { size: 16 }
-                            }
-
-                            div { class: "h-6 w-px bg-white/15 mx-1" }
-
-                            // Dot Grid Toggle
-                            button {
-                                r#type: "button",
-                                title: "Toggle Dot Grid",
-                                class: if show_grid {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-[#3b3b3b] text-zinc-100 shadow-sm"
-                                } else {
-                                    "h-8 w-8 rounded inline-flex items-center justify-center text-zinc-400 hover:text-white"
-                                },
-                                onclick: move |_| {
-                                    let cur = doc.read().show_grid;
-                                    doc.write().show_grid = !cur;
-                                    sync_to_state();
-                                },
-                                GridIcon { size: 16 }
                             }
                         }
                     }

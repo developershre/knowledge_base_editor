@@ -1,7 +1,7 @@
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 
-use components::{DesktopTitlebar, StatusBar};
+use components::DesktopTitlebar;
 use state::{
     open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, WorkspaceState,
     MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
@@ -14,15 +14,9 @@ use views::{open_settings_window, Home, WelcomeView};
 
 mod components;
 mod editor;
+mod i18n;
 mod state;
 mod views;
-
-#[derive(Debug, Clone, Routable, PartialEq)]
-#[rustfmt::skip]
-enum Route {
-    #[route("/")]
-    Home {},
-}
 
 pub(crate) const MAIN_CSS: Asset = asset!("/assets/main.css");
 pub(crate) const APP_LOGO: Asset = asset!("/assets/logo.png");
@@ -33,6 +27,26 @@ pub(crate) fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
         .into_rgba8();
     let (width, height) = img.dimensions();
     dioxus::desktop::tao::window::Icon::from_rgba(img.into_raw(), width, height).ok()
+}
+
+pub(crate) fn center_window(window: &DesktopContext, logical_w: f64, logical_h: f64) {
+    window.set_inner_size(LogicalSize::new(logical_w, logical_h));
+    if let Some(monitor) = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+    {
+        let scale = monitor.scale_factor();
+        let mon_pos = monitor.position();
+        let mon_size = monitor.size();
+        let win_w = (logical_w * scale) as i32;
+        let win_h = (logical_h * scale) as i32;
+        let x = mon_pos.x + (mon_size.width as i32 - win_w) / 2;
+        let y = mon_pos.y + (mon_size.height as i32 - win_h) / 2;
+        window.set_outer_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(
+            x.max(mon_pos.x),
+            y.max(mon_pos.y),
+        ));
+    }
 }
 
 pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
@@ -122,23 +136,37 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
         spawn(async move {
             while let Some(event) = rx.recv().await {
                 match event {
-                    SettingsEvent::DarkMode(dark) => listener_state.set_dark_mode(dark),
-                    SettingsEvent::LeftSidebar(open) => listener_state.left_sidebar_open.set(open),
-                    SettingsEvent::RightSidebar(open) => {
-                        listener_state.right_sidebar_open.set(open)
+                    SettingsEvent::DarkMode(dark) => {
+                        listener_state.set_dark_mode(dark);
+                        listener_state.save_vault_configs();
                     }
-                    SettingsEvent::EditorMode(mode) => listener_state.editor_mode.set(mode),
+                    SettingsEvent::Language(lang) => listener_state.set_language(lang),
+                    SettingsEvent::LeftSidebar(open) => {
+                        listener_state.left_sidebar_open.set(open);
+                        listener_state.save_vault_workspace();
+                    }
+                    SettingsEvent::RightSidebar(open) => {
+                        listener_state.right_sidebar_open.set(open);
+                        listener_state.save_vault_workspace();
+                    }
+                    SettingsEvent::EditorMode(mode) => {
+                        listener_state.editor_mode.set(mode);
+                        listener_state.save_vault_configs();
+                    }
                     SettingsEvent::EditorFontSize(size) => {
                         listener_state.editor_font_size.set(size);
                         listener_state.save_app_setting("editor_font_size", &size.to_string());
+                        listener_state.save_vault_configs();
                     }
                     SettingsEvent::EditorLineWidth(w) => {
                         listener_state.editor_line_width.set(w);
                         listener_state.save_app_setting("editor_line_width", &w.to_string());
+                        listener_state.save_vault_configs();
                     }
                     SettingsEvent::SearchLimit(limit) => {
                         listener_state.search_limit.set(limit);
                         listener_state.save_app_setting("search_limit", &limit.to_string());
+                        listener_state.save_vault_configs();
                     }
                     SettingsEvent::ShowInlineHint(show) => {
                         listener_state.show_inline_hint.set(show);
@@ -146,6 +174,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                             "show_inline_hint",
                             if show { "true" } else { "false" },
                         );
+                        listener_state.save_vault_configs();
                     }
                     SettingsEvent::AutoReopenVault(reopen) => {
                         listener_state.auto_reopen_vault.set(reopen);
@@ -182,29 +211,39 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
         let gen_ref = autosave_gen.clone();
         let mut save_state = state;
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             if gen_ref.get() == ticket
                 && (save_state.is_dirty)()
                 && (save_state.active_doc_editable)()
                 && (save_state.active_note_path)().is_some()
             {
-                save_state.save_active_note();
+                save_state.autosave_active_note();
             }
         });
     });
     use_context_provider(|| state);
     let window = use_window();
     let win_for_keys = window.clone();
+    let win_center = window.clone();
+    let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !did_center.get() {
+        did_center.set(true);
+        if !(state.show_welcome_page)() {
+            center_window(&win_center, 1280.0, 820.0);
+        }
+    }
 
     let dark = (state.dark_mode)();
     let about_open = (state.about_open)();
     let new_note_open = (state.new_note_dialog_open)();
     let new_folder_open = (state.new_folder_dialog_open)();
     let new_canvas_open = (state.new_canvas_dialog_open)();
+    let command_palette_open = (state.command_palette_open)();
 
     let mut note_title_input = use_signal(String::new);
     let mut folder_name_input = use_signal(String::new);
     let mut canvas_title_input = use_signal(String::new);
+    let mut cmd_query = use_signal(String::new);
 
     rsx! {
         // Global app resources
@@ -247,6 +286,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         "left_sidebar_width",
                         &format!("{:.0}", (state.left_sidebar_width)()),
                     );
+                    state.save_vault_workspace();
                 }
                 if (state.resizing_right_sidebar)() {
                     state.resizing_right_sidebar.set(false);
@@ -254,6 +294,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         "right_sidebar_width",
                         &format!("{:.0}", (state.right_sidebar_width)()),
                     );
+                    state.save_vault_workspace();
                 }
             },
             onmouseleave: move |_| {
@@ -288,6 +329,42 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         state.left_sidebar_open.set(true);
                         state.left_panel.set(LeftPanel::Search);
                     }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") && shift => {
+                        e.prevent_default();
+                        state.left_sidebar_open.set(true);
+                        state.left_panel.set(LeftPanel::Search);
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") => {
+                        e.prevent_default();
+                        if (state.active_note_path)().is_some() {
+                            state.find_in_note_open.set(true);
+                        }
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("p") => {
+                        e.prevent_default();
+                        cmd_query.set(String::new());
+                        state.command_palette_open.set(!(state.command_palette_open)());
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("w") => {
+                        e.prevent_default();
+                        state.close_active_tab();
+                    }
+                    Key::Tab if shift => {
+                        e.prevent_default();
+                        state.prev_tab();
+                    }
+                    Key::Tab => {
+                        e.prevent_default();
+                        state.next_tab();
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
+                        e.prevent_default();
+                        state.active_page.set(state::ActivePage::Graph);
+                    }
+                    Key::Character(ref ch) if ch == "\\" => {
+                        e.prevent_default();
+                        state.left_sidebar_open.set(!(state.left_sidebar_open)());
+                    }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("e") => {
                         e.prevent_default();
                         state.commit_block_edit();
@@ -314,8 +391,116 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 main { class: "flex-1 flex min-h-0 overflow-hidden",
                     Home {}
                 }
+            }
 
-                StatusBar {}
+            // Command Palette (Ctrl + P)
+            Dialog {
+                open: command_palette_open,
+                on_open_change: move |open: bool| {
+                    state.command_palette_open.set(open);
+                    if !open {
+                        cmd_query.set(String::new());
+                    }
+                },
+                DialogContent { class: "max-w-md p-0 overflow-hidden",
+                    div { class: "p-3 border-b border-border",
+                        input {
+                            r#type: "text",
+                            placeholder: "Type a command...",
+                            autofocus: true,
+                            onmounted: move |evt| async move {
+                                let _ = evt.set_focus(true).await;
+                            },
+                            class: "w-full h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
+                            value: "{cmd_query}",
+                            oninput: move |e| cmd_query.set(e.value()),
+                        }
+                    }
+                    div { class: "max-h-72 overflow-y-auto p-1.5 space-y-0.5 text-xs",
+                        {
+                            let q = cmd_query().trim().to_ascii_lowercase();
+                            let win_cmd = window.clone();
+                            let win_mgr = window.clone();
+                            let commands: Vec<(&'static str, &'static str, &'static str)> = vec![
+                                ("new_note", "New note", "Ctrl + N"),
+                                ("new_canvas", "New canvas", ""),
+                                ("new_folder", "New folder", "Ctrl + Shift + N"),
+                                ("save", "Save active note", "Ctrl + S"),
+                                ("toggle_mode", "Toggle Reading / Source mode", "Ctrl + E"),
+                                ("find_note", "Find in current note", "Ctrl + F"),
+                                ("search_vault", "Search vault", "Ctrl + Shift + F"),
+                                ("graph", "Open Knowledge Graph", "Ctrl + G"),
+                                ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
+                                ("toggle_right", "Toggle Right Sidebar", ""),
+                                ("toggle_theme", "Toggle Dark / Light theme", ""),
+                                ("manage_vaults", "Manage vaults...", ""),
+                                ("settings", "Open Settings", "Ctrl + ,"),
+                            ];
+                            let filtered: Vec<_> = commands
+                                .into_iter()
+                                .filter(|(_, label, _)| q.is_empty() || label.to_ascii_lowercase().contains(&q))
+                                .collect();
+                            rsx! {
+                                for (id, label, shortcut) in filtered {
+                                    {
+                                        let win_c = win_cmd.clone();
+                                        let win_m = win_mgr.clone();
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center justify-between rounded-md px-3 py-2 text-left hover:bg-accent text-foreground cursor-pointer",
+                                                onclick: move |_| {
+                                                    state.command_palette_open.set(false);
+                                                    match id {
+                                                        "new_note" => { state.create_untitled_note(); }
+                                                        "new_canvas" => { state.create_untitled_canvas(); }
+                                                        "new_folder" => { state.new_folder_dialog_open.set(true); }
+                                                        "save" => { state.save_active_note(); }
+                                                        "toggle_mode" => {
+                                                            state.commit_block_edit();
+                                                            let next = if (state.editor_mode)() == EditorMode::Source {
+                                                                EditorMode::Hybrid
+                                                            } else {
+                                                                EditorMode::Source
+                                                            };
+                                                            state.editor_mode.set(next);
+                                                        }
+                                                        "find_note" => {
+                                                            if (state.active_note_path)().is_some() {
+                                                                state.find_in_note_open.set(true);
+                                                            }
+                                                        }
+                                                        "search_vault" => {
+                                                            state.left_sidebar_open.set(true);
+                                                            state.left_panel.set(LeftPanel::Search);
+                                                        }
+                                                        "graph" => { state.active_page.set(state::ActivePage::Graph); }
+                                                        "toggle_left" => { state.left_sidebar_open.set(!(state.left_sidebar_open)()); }
+                                                        "toggle_right" => { state.right_sidebar_open.set(!(state.right_sidebar_open)()); }
+                                                        "toggle_theme" => { state.set_dark_mode(!(state.dark_mode)()); }
+                                                        "manage_vaults" => {
+                                                            views::open_vault_manager_window(
+                                                                (state.dark_mode)(),
+                                                                (state.hardware_acceleration)(),
+                                                                &win_m,
+                                                            );
+                                                        }
+                                                        "settings" => { open_settings_window(&state, &win_c); }
+                                                        _ => {}
+                                                    }
+                                                },
+                                                span { "{label}" }
+                                                if !shortcut.is_empty() {
+                                                    span { class: "text-[10px] text-muted-foreground font-mono", "{shortcut}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // New Note Dialog

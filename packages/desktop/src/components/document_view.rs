@@ -41,7 +41,8 @@ pub fn DocumentView() -> Element {
 
     if tracked_title_path() != active_note {
         tracked_title_path.set(active_note.clone());
-        editing_line.set(None);
+        let is_empty_note = active_note.is_some() && content.trim().is_empty();
+        editing_line.set(if is_empty_note { Some(0) } else { None });
         let stem = active_note
             .as_ref()
             .and_then(|p| p.file_stem().or_else(|| p.file_name()))
@@ -309,7 +310,7 @@ fn BlockItem(block: DocumentBlock, editable: bool, font_size: u32) -> Element {
     rsx! {
         div {
             class: if editable {
-                "doc-block group relative rounded px-1 -mx-1 py-0.5 hover:bg-accent/20 transition-colors cursor-text"
+                "doc-block group relative py-0.5 cursor-text"
             } else {
                 "doc-block py-0.5"
             },
@@ -778,6 +779,161 @@ fn line_has_inline_markdown(line: &str) -> bool {
         || line.contains("](")
 }
 
+enum NotepadSegment {
+    Line(usize),
+    Table {
+        start: usize,
+        headers: Vec<Vec<InlineSpan>>,
+        rows: Vec<(usize, Vec<Vec<InlineSpan>>)>,
+    },
+    CodeBlock {
+        start: usize,
+        language: Option<String>,
+        code: String,
+    },
+    Callout {
+        start: usize,
+        kind: String,
+        title: String,
+        body: String,
+    },
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let t = line.trim();
+    t.contains('|')
+        && t.contains('-')
+        && t.bytes()
+            .all(|b| matches!(b, b'|' | b'-' | b':' | b' ' | b'\t'))
+}
+
+fn parse_pipe_row(line: &str) -> Vec<Vec<InlineSpan>> {
+    let t = line.trim();
+    let inner = t.strip_prefix('|').unwrap_or(t);
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    inner
+        .split('|')
+        .map(|cell| {
+            let c = cell.trim();
+            parse_inline_line(c).unwrap_or_else(|| vec![InlineSpan::Text(c.to_string())])
+        })
+        .collect()
+}
+
+fn group_markdown_lines(lines: &[String], editing_line: Option<usize>) -> Vec<NotepadSegment> {
+    let mut out = Vec::new();
+    let n = lines.len();
+    let mut i = 0usize;
+
+    while i < n {
+        let trimmed = lines[i].trim_start();
+
+        // 1. Fenced code block
+        if trimmed.starts_with("```") {
+            let lang_raw = trimmed.trim_start_matches('`').trim();
+            let language = if lang_raw.is_empty() {
+                None
+            } else {
+                Some(lang_raw.to_string())
+            };
+            let mut j = i + 1;
+            while j < n && !lines[j].trim_start().starts_with("```") {
+                j += 1;
+            }
+            let end = if j < n { j } else { n - 1 };
+            let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+            if !editing_inside {
+                let code_end = if j < n { j } else { n };
+                let code = lines[i + 1..code_end].join("\n");
+                out.push(NotepadSegment::CodeBlock {
+                    start: i,
+                    language,
+                    code,
+                });
+                i = end + 1;
+                continue;
+            } else {
+                for k in i..=end {
+                    out.push(NotepadSegment::Line(k));
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+
+        // 2. Markdown table
+        if trimmed.starts_with('|') && i + 1 < n && is_table_separator(&lines[i + 1]) {
+            let mut end = i + 1;
+            while end + 1 < n && lines[end + 1].trim().starts_with('|') {
+                end += 1;
+            }
+            let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+            if !editing_inside {
+                let headers = parse_pipe_row(&lines[i]);
+                let rows = ((i + 2)..=end)
+                    .map(|r| (r, parse_pipe_row(&lines[r])))
+                    .collect();
+                out.push(NotepadSegment::Table {
+                    start: i,
+                    headers,
+                    rows,
+                });
+                i = end + 1;
+                continue;
+            } else {
+                for k in i..=end {
+                    out.push(NotepadSegment::Line(k));
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+
+        // 3. Obsidian multi-line callout
+        if let Some(after_q) = trimmed.strip_prefix("> [!") {
+            if let Some(close_idx) = after_q.find(']') {
+                let kind = after_q[..close_idx].trim().to_ascii_uppercase();
+                let custom_title = after_q[close_idx + 1..].trim();
+                let title = if custom_title.is_empty() {
+                    kind.clone()
+                } else {
+                    custom_title.to_string()
+                };
+                let mut end = i;
+                while end + 1 < n && lines[end + 1].trim_start().starts_with('>') {
+                    end += 1;
+                }
+                let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+                if !editing_inside {
+                    let body = lines[(i + 1)..=end]
+                        .iter()
+                        .map(|l| {
+                            let lt = l.trim_start();
+                            lt.strip_prefix("> ")
+                                .or_else(|| lt.strip_prefix('>'))
+                                .unwrap_or(lt)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    out.push(NotepadSegment::Callout {
+                        start: i,
+                        kind,
+                        title,
+                        body,
+                    });
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+
+        out.push(NotepadSegment::Line(i));
+        i += 1;
+    }
+
+    out
+}
+
 /// Real-time line-by-line Obsidian Markdown notepad editor:
 /// Title (above) -> Optional Tags (styled links) -> Line-by-line editable body.
 #[component]
@@ -806,6 +962,8 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
         }
     }
 
+    let segments = group_markdown_lines(&lines, editing_line());
+
     rsx! {
         div { class: "flex-1 flex flex-col min-h-0",
             // Optional Tags row (styled clickable pills + inline add)
@@ -815,13 +973,81 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                 body,
             }
 
-            // Main Content: line-by-line real-time Markdown notepad
+            // Main Content: Obsidian notepad with grouped tables/codeblocks/callouts
             div { class: "mt-3 space-y-0.5",
-                for (idx, line) in lines.iter().enumerate() {
-                    {
-                        let is_editing = editing_line() == Some(idx);
-                        let line_val = line.clone();
-                        let in_code_fence = fence_flags[idx];
+                for segment in segments {
+                    match segment {
+                        NotepadSegment::Table { start, headers, rows } => rsx! {
+                            div {
+                                key: "table-{start}",
+                                class: "my-2 overflow-x-auto",
+                                table { class: "w-full text-left border-collapse",
+                                    style: "font-size: {font_size}px;",
+                                    thead {
+                                        tr { class: "border-b border-border",
+                                            for cell in headers {
+                                                th {
+                                                    class: "py-2 pr-6 font-semibold text-foreground cursor-text",
+                                                    onclick: move |_| editing_line.set(Some(start)),
+                                                    {render_inline_spans(&cell, state)}
+                                                }
+                                            }
+                                        }
+                                    }
+                                    tbody { class: "divide-y divide-border/60",
+                                        for (row_idx, row) in rows {
+                                            tr {
+                                                class: "cursor-text",
+                                                onclick: move |_| editing_line.set(Some(row_idx)),
+                                                for cell in row {
+                                                    td { class: "py-2.5 pr-6 text-foreground/90",
+                                                        {render_inline_spans(&cell, state)}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        NotepadSegment::CodeBlock { start, language, code } => rsx! {
+                            div {
+                                key: "code-{start}",
+                                class: "my-2 rounded-md border border-border bg-muted/50 overflow-hidden cursor-text",
+                                onclick: move |_| editing_line.set(Some(start)),
+                                if let Some(lang) = language {
+                                    div { class: "px-3 py-1 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
+                                        "{lang}"
+                                    }
+                                }
+                                pre { class: "p-3 text-xs font-mono overflow-x-auto text-foreground",
+                                    "{code}"
+                                }
+                            }
+                        },
+                        NotepadSegment::Callout { start, kind, title, body } => {
+                            let (box_cls, title_cls) = callout_style(&kind);
+                            rsx! {
+                                div {
+                                    key: "callout-{start}",
+                                    class: "my-2 rounded-lg border-l-4 px-4 py-3 space-y-1.5 cursor-text {box_cls}",
+                                    onclick: move |_| editing_line.set(Some(start)),
+                                    div { class: "flex items-center gap-2 text-xs font-semibold uppercase tracking-wide {title_cls}",
+                                        InfoIcon { size: 14 }
+                                        span { "{title}" }
+                                    }
+                                    if !body.is_empty() {
+                                        div { class: "text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap",
+                                            "{body}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        NotepadSegment::Line(idx) => {
+                            let is_editing = editing_line() == Some(idx);
+                            let line_val = lines[idx].clone();
+                            let in_code_fence = fence_flags[idx];
 
                         if is_editing {
                             let approx_rows = ((line_val.chars().count() / 76) + 1).clamp(1, 8);
@@ -957,7 +1183,7 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                             rsx! {
                                 div {
                                     key: "view-line-{idx}",
-                                    class: "rounded px-1 -mx-1 py-0.5 hover:bg-accent/20 transition-colors cursor-text min-h-[1.65em]",
+                                    class: "py-0.5 cursor-text min-h-[1.65em]",
                                     onclick: move |_| {
                                         editing_line.set(Some(idx));
                                     },
@@ -970,6 +1196,7 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                     )}
                                 }
                             }
+                        }
                         }
                     }
                 }

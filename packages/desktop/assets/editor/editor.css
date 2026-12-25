@@ -49,8 +49,7 @@
 }
 
 .cm-editor-host .cm-activeLine {
-  background: var(--cm-active-line);
-  border-radius: 4px;
+  background: transparent;
 }
 
 .cm-editor-host .cm-gutters {

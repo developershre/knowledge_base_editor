@@ -2,6 +2,14 @@
 name = "desktop"
 version = "0.1.0"
 edition = "2021"
+description = "Orynthia - Local-first Markdown, Canvas, and Knowledge Graph workspace"
+authors = ["Orynthia Contributors"]
+license = "MIT"
+repository = "https://github.com/orynthia-app/orynthia"
+
+[[bin]]
+name = "orynthia"
+path = "src/main.rs"
 
 [dependencies]
 dioxus = { workspace = true, features = ["router"] }
@@ -17,4 +25,3 @@ ui = { workspace = true }
 [features]
 default = ["desktop"]
 desktop = ["dioxus/desktop"]
-

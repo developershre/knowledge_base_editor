@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Orynthia
+Comment=Local-first Markdown, Canvas, and Knowledge Graph workspace
+Exec=orynthia %U
+Icon=orynthia
+Terminal=false
+Type=Application
+Categories=Office;Utility;TextEditor;
+MimeType=text/markdown;
+StartupWMClass=orynthia
+Keywords=markdown;notes;knowledge;obsidian;canvas;

@@ -3,10 +3,15 @@ use std::path::PathBuf;
 use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
+use ui::components::ui::dropdown::{
+    Dropdown, DropdownContent, DropdownItem, DropdownTrigger, OverlayAlign, OverlaySide,
+};
 use ui::icons::{
-    ArrowLeftIcon, CloseIcon, HelpCircleIcon, MinimizeIcon, MoreVerticalIcon,
+    ArrowLeftIcon, CheckIcon, ChevronDownIcon, CloseIcon, HelpCircleIcon, MinimizeIcon,
+    MoreVerticalIcon,
 };
 
+use crate::i18n::{strings, AppLanguage};
 use crate::state::WorkspaceState;
 
 /// Open the standalone frameless "Manage vaults" window without closing the active vault window.
@@ -37,6 +42,12 @@ pub fn open_vault_manager_window(dark_mode: bool, hw_accel: bool, window: &Deskt
 fn VaultManagerWindow(dark_mode: bool) -> Element {
     let state = WorkspaceState::new();
     use_context_provider(|| state);
+    let window = use_window();
+    let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !did_center.get() {
+        did_center.set(true);
+        crate::center_window(&window, 820.0, 560.0);
+    }
     let theme_cls = if dark_mode { "dark " } else { "" };
 
     rsx! {
@@ -60,7 +71,7 @@ fn open_target_vault(
     } else {
         state.open_vault_path(target);
         state.complete_onboarding();
-        win.set_inner_size(LogicalSize::new(1280.0, 820.0));
+        crate::center_window(&win, 1280.0, 820.0);
     }
 }
 
@@ -87,14 +98,14 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
     let mut new_vault_location = use_signal(|| Option::<PathBuf>::None);
     let mut copy_from_vault = use_signal(|| false);
     let mut menu_open_path = use_signal(|| Option::<PathBuf>::None);
-    let mut language = use_signal(|| "English".to_string());
+    let tr = strings((state.language)());
 
     use_effect(move || {
         if !is_standalone_manager {
             if has_vaults {
-                win_effect.set_inner_size(LogicalSize::new(820.0, 560.0));
+                crate::center_window(&win_effect, 820.0, 560.0);
             } else {
-                win_effect.set_inner_size(LogicalSize::new(780.0, 640.0));
+                crate::center_window(&win_effect, 780.0, 640.0);
             }
         }
     });
@@ -241,7 +252,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                             let _ = std::fs::create_dir_all(&dir);
                                             open_target_vault(state, dir, win_qs.clone(), is_standalone_manager);
                                         },
-                                        "Quick start"
+                                        "{tr.quick_start}"
                                     }
                                 }
                             }
@@ -255,13 +266,13 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                     class: "w-full flex items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-3.5 py-2.5 text-xs font-medium text-foreground hover:bg-muted/40 transition-colors cursor-pointer",
                                     onclick: move |_| create_mode.set(false),
                                     ArrowLeftIcon { size: 14, class: "text-muted-foreground" }
-                                    span { "Create local vault" }
+                                    span { "{tr.create_local_vault}" }
                                 }
 
                                 div { class: "rounded-lg border border-border/70 bg-muted/20 divide-y divide-border/70",
                                     // Vault name
                                     div { class: "flex items-center justify-between gap-4 px-4 py-3",
-                                        span { class: "text-xs font-medium text-foreground", "Vault name" }
+                                        span { class: "text-xs font-medium text-foreground", "{tr.vault_name}" }
                                         input {
                                             r#type: "text",
                                             placeholder: "My vault",
@@ -274,7 +285,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                     // Location
                                     div { class: "flex items-center justify-between gap-4 px-4 py-3",
                                         div { class: "min-w-0 flex-1",
-                                            div { class: "text-xs font-medium text-foreground", "Location" }
+                                            div { class: "text-xs font-medium text-foreground", "{tr.location}" }
                                             if let Some(loc) = new_vault_location() {
                                                 div { class: "text-[11px] text-muted-foreground truncate mt-0.5",
                                                     "{loc.display()}"
@@ -293,7 +304,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                                     new_vault_location.set(Some(parent));
                                                 }
                                             },
-                                            "Browse"
+                                            "{tr.browse}"
                                         }
                                     }
                                 }
@@ -347,7 +358,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                                 }
                                             }
                                         },
-                                        "Create vault"
+                                        "{tr.create_vault}"
                                     }
                                 }
                             }
@@ -356,24 +367,24 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                             div { class: "divide-y divide-border/70 border-t border-b border-border/70",
                                 div { class: "py-4 flex items-center justify-between gap-4",
                                     div { class: "space-y-0.5",
-                                        div { class: "text-sm font-medium text-foreground", "Create new vault" }
+                                        div { class: "text-sm font-medium text-foreground", "{tr.create_new_vault}" }
                                         div { class: "text-xs text-muted-foreground",
-                                            "Create a new Orynthia vault under a folder."
+                                            "{tr.create_new_vault_desc}"
                                         }
                                     }
                                     button {
                                         r#type: "button",
                                         class: "h-8 px-5 rounded-md bg-[#7c5cff] hover:bg-[#6c48ff] text-white text-xs font-medium shrink-0 transition-colors cursor-pointer",
                                         onclick: move |_| create_mode.set(true),
-                                        "Create"
+                                        "{tr.create}"
                                     }
                                 }
 
                                 div { class: "py-4 flex items-center justify-between gap-4",
                                     div { class: "space-y-0.5",
-                                        div { class: "text-sm font-medium text-foreground", "Open folder as vault" }
+                                        div { class: "text-sm font-medium text-foreground", "{tr.open_folder_vault}" }
                                         div { class: "text-xs text-muted-foreground",
-                                            "Choose an existing folder of Markdown files."
+                                            "{tr.open_folder_vault_desc}"
                                         }
                                     }
                                     Button {
@@ -388,15 +399,15 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                                 open_target_vault(state, path, win_open.clone(), is_standalone_manager);
                                             }
                                         },
-                                        "Open"
+                                        "{tr.open}"
                                     }
                                 }
 
                                 div { class: "py-4 flex items-center justify-between gap-4",
                                     div { class: "space-y-0.5",
-                                        div { class: "text-sm font-medium text-foreground", "Open app workspace" }
+                                        div { class: "text-sm font-medium text-foreground", "{tr.open_app_workspace}" }
                                         div { class: "text-xs text-muted-foreground",
-                                            "Start immediately using Orynthia's built-in local folder."
+                                            "{tr.open_app_workspace_desc}"
                                         }
                                     }
                                     Button {
@@ -408,7 +419,7 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                                             let _ = std::fs::create_dir_all(&dir);
                                             open_target_vault(state, dir, win_launch.clone(), is_standalone_manager);
                                         },
-                                        "Launch"
+                                        "{tr.launch}"
                                     }
                                 }
                             }
@@ -416,11 +427,27 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
                             if !has_vaults {
                                 div { class: "flex items-center gap-3",
                                     span { class: "text-muted-foreground shrink-0", HelpCircleIcon { size: 16 } }
-                                    select {
-                                        class: "flex-1 h-9 rounded-md border border-border bg-muted/30 px-3 text-xs text-foreground outline-none focus:ring-1 focus:ring-[#7c5cff]",
-                                        value: "{language}",
-                                        onchange: move |e| language.set(e.value()),
-                                        option { value: "English", "English" }
+                                    Dropdown {
+                                        DropdownTrigger {
+                                            class: "flex-1 h-9 rounded-md border border-border bg-muted/30 px-3 text-xs text-foreground flex items-center justify-between hover:bg-muted/50 transition-colors cursor-pointer outline-none focus:ring-1 focus:ring-[#7c5cff]",
+                                            span { "{(state.language)().label()}" }
+                                            ChevronDownIcon { size: 14, class: "text-muted-foreground" }
+                                        }
+                                        DropdownContent {
+                                            side: OverlaySide::Top,
+                                            align: OverlayAlign::Start,
+                                            class: "w-full max-w-[484px] max-h-64 overflow-y-auto rounded-md border border-border bg-popover shadow-lg text-xs",
+                                            for lang in AppLanguage::ALL {
+                                                DropdownItem {
+                                                    class: "text-xs flex items-center justify-between cursor-pointer",
+                                                    onclick: move |_| state.set_language(lang),
+                                                    span { "{lang.label()}" }
+                                                    if (state.language)() == lang {
+                                                        CheckIcon { size: 13, class: "text-primary" }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

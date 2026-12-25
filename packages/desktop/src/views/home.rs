@@ -9,12 +9,14 @@ use ui::components::ui::context_menu::{
 };
 use ui::components::ui::kbd::Kbd;
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CodeIcon, ColumnsIcon, FilePlusIcon,
-    FolderOpenIcon, NetworkIcon, SaveIcon, SearchIcon,
+    ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CloseIcon, CodeIcon,
+    ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon, LinkIcon, MoreVerticalIcon, NetworkIcon,
+    PencilIcon, PlusIcon, SearchIcon, StarIcon, TrashIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
-use crate::state::{ActivePage, EditorMode, LeftPanel, WorkspaceState};
+use crate::i18n::strings;
+use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::{open_settings_window, CanvasView, GraphView};
 
 /// Primary Obsidian-inspired MindVault workspace view.
@@ -28,13 +30,14 @@ pub fn Home() -> Element {
     let active_note = (state.active_note_path)();
     let doc_kind = (state.active_doc_kind)();
     let editable = (state.active_doc_editable)();
-    let dirty = (state.is_dirty)();
     let tabs = (state.open_tabs)();
     let active_idx = (state.active_tab_index)();
     let vault = (state.vault)();
 
     let mut tracked_title_path = use_signal(|| Option::<std::path::PathBuf>::None);
     let mut title_draft = use_signal(String::new);
+    let mut note_menu_open = use_signal(|| false);
+    let tr = strings((state.language)());
 
     if tracked_title_path() != active_note {
         tracked_title_path.set(active_note.clone());
@@ -116,56 +119,267 @@ pub fn Home() -> Element {
                                         },
                                     }
                                 } else {
-                                    span { class: "text-foreground/90 font-medium truncate", "New tab" }
+                                    span { class: "text-foreground/90 font-medium truncate", "{tr.new_tab}" }
                                 }
                             }
 
-                            if active_note.is_some() {
-                                div { class: "flex items-center gap-1 shrink-0",
-                                    if editable {
-                                        Button {
-                                            variant: if dirty { ButtonVariant::Primary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            class: "h-7 w-7 p-0",
-                                            title: "Save (Ctrl+S)",
-                                            aria_label: "Save",
-                                            onclick: move |_| state.save_active_note(),
-                                            SaveIcon { size: 15 }
-                                        }
-                                    }
+                            if let Some(rel_path_for_menu) = active_note.clone() {
+                                div { class: "relative flex items-center gap-1 shrink-0",
                                     Button {
-                                        variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                        variant: if mode == EditorMode::Hybrid { ButtonVariant::Ghost } else { ButtonVariant::Secondary },
                                         size: ButtonSize::Sm,
                                         class: "h-7 w-7 p-0",
-                                        title: "Reading / Live Preview",
-                                        aria_label: "Preview",
-                                        onclick: move |_| state.editor_mode.set(EditorMode::Hybrid),
+                                        title: if mode == EditorMode::Hybrid { "Switch to Source mode" } else { "Switch to Reading / Live Preview" },
+                                        aria_label: "Toggle reading/source mode",
+                                        onclick: move |_| {
+                                            state.commit_block_edit();
+                                            let next = if mode == EditorMode::Hybrid && editable {
+                                                EditorMode::Source
+                                            } else {
+                                                EditorMode::Hybrid
+                                            };
+                                            state.editor_mode.set(next);
+                                        },
                                         BookOpenIcon { size: 15 }
                                     }
-                                    if editable {
-                                        Button {
-                                            variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            class: "h-7 w-7 p-0",
-                                            title: "Split view",
-                                            aria_label: "Split",
-                                            onclick: move |_| {
-                                                state.commit_block_edit();
-                                                state.editor_mode.set(EditorMode::Split);
-                                            },
-                                            ColumnsIcon { size: 15 }
+                                    Button {
+                                        variant: if note_menu_open() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                        size: ButtonSize::Sm,
+                                        class: "h-7 w-7 p-0",
+                                        title: "More options",
+                                        aria_label: "More options",
+                                        onclick: move |_| note_menu_open.set(!note_menu_open()),
+                                        MoreVerticalIcon { size: 15 }
+                                    }
+
+                                    if note_menu_open() {
+                                        div {
+                                            class: "fixed inset-0 z-30",
+                                            onclick: move |_| note_menu_open.set(false),
                                         }
-                                        Button {
-                                            variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                            size: ButtonSize::Sm,
-                                            class: "h-7 w-7 p-0",
-                                            title: "Source mode",
-                                            aria_label: "Source",
-                                            onclick: move |_| {
-                                                state.commit_block_edit();
-                                                state.editor_mode.set(EditorMode::Source);
-                                            },
-                                            CodeIcon { size: 15 }
+                                        div {
+                                            class: "absolute right-0 top-9 w-56 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs text-foreground",
+                                            onclick: move |e| e.stop_propagation(),
+
+                                            // View & Find
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                onclick: move |_| {
+                                                    note_menu_open.set(false);
+                                                    state.editor_mode.set(EditorMode::Hybrid);
+                                                },
+                                                BookOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                "{tr.read}"
+                                            }
+                                            if editable {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                    onclick: move |_| {
+                                                        note_menu_open.set(false);
+                                                        state.commit_block_edit();
+                                                        state.editor_mode.set(EditorMode::Source);
+                                                    },
+                                                    CodeIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                    "{tr.source}"
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                    onclick: move |_| {
+                                                        note_menu_open.set(false);
+                                                        state.commit_block_edit();
+                                                        state.editor_mode.set(EditorMode::Split);
+                                                    },
+                                                    ColumnsIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                    "{tr.split_view}"
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                onclick: move |_| {
+                                                    note_menu_open.set(false);
+                                                    state.find_in_note_open.set(true);
+                                                },
+                                                span { class: "flex items-center gap-2.5",
+                                                    SearchIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                    "{tr.find_in_note}"
+                                                }
+                                                span { class: "text-[10px] text-muted-foreground font-mono", "Ctrl+F" }
+                                            }
+
+                                            div { class: "my-1 border-t border-border/60" }
+
+                                            // Bookmark, Properties & Export
+                                            {
+                                                let bm_path = rel_path_for_menu.clone();
+                                                let is_bm = state.is_bookmarked(&bm_path);
+                                                rsx! {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            state.toggle_bookmark(bm_path.clone());
+                                                        },
+                                                        StarIcon { size: 14, class: if is_bm { "text-primary shrink-0" } else { "text-muted-foreground shrink-0" } }
+                                                        if is_bm { "{tr.remove_bookmark}" } else { "{tr.bookmark}" }
+                                                    }
+                                                }
+                                            }
+                                            if editable {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                    onclick: move |_| {
+                                                        note_menu_open.set(false);
+                                                        let current = (state.active_note_content)();
+                                                        if !current.starts_with("---\n") && !current.starts_with("---\r\n") {
+                                                            state.active_note_content.set(format!("---\ntags:\n---\n{current}"));
+                                                            state.is_dirty.set(true);
+                                                        }
+                                                    },
+                                                    PlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                    "{tr.add_file_property}"
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                onclick: move |_| {
+                                                    note_menu_open.set(false);
+                                                    let _ = document::eval("window.print();");
+                                                },
+                                                FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                "{tr.export_pdf}"
+                                            }
+                                            div { class: "my-1 border-t border-border/60" }
+
+                                            // Path & Navigation
+                                            {
+                                                let copy_path_str = vault
+                                                    .as_ref()
+                                                    .map(|v| v.root_path.join(&rel_path_for_menu).display().to_string())
+                                                    .unwrap_or_else(|| rel_path_for_menu.display().to_string());
+                                                let copy_for_btn = copy_path_str.clone();
+                                                let default_app_path = copy_path_str.clone();
+                                                let explorer_path = copy_path_str;
+                                                let del_rel = rel_path_for_menu.clone();
+                                                rsx! {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            if let Ok(json_path) = serde_json::to_string(&copy_for_btn) {
+                                                                let _ = document::eval(&format!(
+                                                                    "navigator.clipboard && navigator.clipboard.writeText({json_path});"
+                                                                ));
+                                                            }
+                                                            state.notify("Copied file path");
+                                                        },
+                                                        CopyIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.copy_path}"
+                                                    }
+
+                                                    div { class: "my-1 border-t border-border/60" }
+
+                                                    {
+                                                        let rev_rel = rel_path_for_menu.clone();
+                                                        rsx! {
+                                                            button {
+                                                                r#type: "button",
+                                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                                onclick: move |_| {
+                                                                    note_menu_open.set(false);
+                                                                    state.reveal_in_navigation(&rev_rel);
+                                                                },
+                                                                FolderOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                                "{tr.reveal_in_nav}"
+                                                            }
+                                                        }
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            state.right_sidebar_open.set(true);
+                                                            state.right_panel.set(RightPanel::Backlinks);
+                                                        },
+                                                        LinkIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.open_linked_view}"
+                                                    }
+
+                                                    div { class: "my-1 border-t border-border/60" }
+
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            #[cfg(target_os = "windows")]
+                                                            let _ = std::process::Command::new("cmd")
+                                                                .args(["/C", "start", "", &default_app_path])
+                                                                .spawn();
+                                                            #[cfg(not(target_os = "windows"))]
+                                                            let _ = std::process::Command::new("xdg-open")
+                                                                .arg(&default_app_path)
+                                                                .spawn();
+                                                        },
+                                                        ArrowDiagonalIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.open_default_app}"
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            #[cfg(target_os = "windows")]
+                                                            let _ = std::process::Command::new("explorer")
+                                                                .arg(format!("/select,{explorer_path}"))
+                                                                .spawn();
+                                                        },
+                                                        ArrowDiagonalIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.show_in_explorer}"
+                                                    }
+
+                                                    div { class: "my-1 border-t border-border/60" }
+
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            let _ = document::eval("document.querySelector('input[title=\"Edit title to rename file\"]')?.focus();");
+                                                        },
+                                                        PencilIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.rename}"
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            state.move_active_document_dialog();
+                                                        },
+                                                        FolderOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                        "{tr.move_file_to}"
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-destructive/15 text-destructive cursor-pointer",
+                                                        onclick: move |_| {
+                                                            note_menu_open.set(false);
+                                                            state.delete_document(del_rel.clone());
+                                                        },
+                                                        TrashIcon { size: 14, class: "shrink-0" }
+                                                        "{tr.delete_file}"
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -173,6 +387,53 @@ pub fn Home() -> Element {
                         }
 
                         if active_note.is_some() {
+                            if (state.find_in_note_open)() {
+                                {
+                                    let q = (state.find_in_note_query)();
+                                    let matches = if q.trim().is_empty() {
+                                        0
+                                    } else {
+                                        (state.active_note_content)()
+                                            .to_ascii_lowercase()
+                                            .matches(&q.trim().to_ascii_lowercase())
+                                            .count()
+                                    };
+                                    rsx! {
+                                        div { class: "h-9 shrink-0 px-4 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2 text-xs",
+                                            div { class: "flex items-center gap-2 flex-1 max-w-sm",
+                                                SearchIcon { size: 13, class: "text-muted-foreground shrink-0" }
+                                                input {
+                                                    r#type: "text",
+                                                    placeholder: "Find in note...",
+                                                    autofocus: true,
+                                                    onmounted: move |evt| async move {
+                                                        let _ = evt.set_focus(true).await;
+                                                    },
+                                                    class: "flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/60",
+                                                    value: "{q}",
+                                                    oninput: move |e| state.find_in_note_query.set(e.value()),
+                                                    onkeydown: move |e: KeyboardEvent| {
+                                                        if e.key() == Key::Escape {
+                                                            state.find_in_note_open.set(false);
+                                                        }
+                                                    },
+                                                }
+                                                if !q.is_empty() {
+                                                    span { class: "text-[11px] text-muted-foreground shrink-0",
+                                                        "{matches} matches"
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer",
+                                                onclick: move |_| state.find_in_note_open.set(false),
+                                                CloseIcon { size: 13 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
                                 CanvasView {}
                             } else {

@@ -1,0 +1,59 @@
+name: Build Release Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Bundle CodeMirror 6
+        run: |
+          npm --prefix packages/desktop/editor-js ci
+          npm --prefix packages/desktop/editor-js run build
+      - name: Install Dioxus CLI & cargo-wix
+        run: |
+          cargo install dioxus-cli --locked
+          cargo install cargo-wix --locked
+      - name: Build Windows .msi and .exe installers
+        run: |
+          dx bundle -p desktop --release --package-types msi --package-types nsis --out-dir dist/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orynthia-windows-installers
+          path: dist/windows/*
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Linux WebKitGTK & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm squashfs-tools fuse
+      - name: Bundle CodeMirror 6
+        run: |
+          npm --prefix packages/desktop/editor-js ci
+          npm --prefix packages/desktop/editor-js run build
+      - name: Install Dioxus CLI
+        run: cargo install dioxus-cli --locked
+      - name: Build Linux .deb, .rpm, and .AppImage installers
+        run: |
+          chmod +x scripts/build-linux-installers.sh
+          ./scripts/build-linux-installers.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orynthia-linux-installers
+          path: dist/linux/*

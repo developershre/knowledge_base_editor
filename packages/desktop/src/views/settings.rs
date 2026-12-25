@@ -9,6 +9,9 @@ use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
     ContextMenuTrigger,
 };
+use ui::components::ui::dropdown::{
+    Dropdown, DropdownContent, DropdownItem, DropdownTrigger, OverlayAlign, OverlaySide,
+};
 use ui::components::ui::input::Input;
 use ui::components::ui::kbd::Kbd;
 use ui::components::ui::menubar::{
@@ -18,11 +21,12 @@ use ui::components::ui::menubar::{
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::switch::Switch;
 use ui::icons::{
-    CommandIcon, FilePlusIcon, FolderOpenIcon, InfoIcon, NetworkIcon, PanelLeftIcon, SettingsIcon,
-    SunIcon,
+    CheckIcon, ChevronDownIcon, CommandIcon, FilePlusIcon, FolderOpenIcon, InfoIcon, NetworkIcon,
+    PanelLeftIcon, SettingsIcon, SunIcon,
 };
 
 use crate::components::titlebar::WindowCaptionControls;
+use crate::i18n::{strings, AppLanguage};
 use crate::state::{EditorMode, SettingsEvent, WorkspaceState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +79,7 @@ pub struct SettingsWindowProps {
     pub initial_show_hint: bool,
     pub initial_auto_reopen: bool,
     pub initial_hw_accel: bool,
+    pub initial_language: AppLanguage,
     pub vault: Option<VaultInfo>,
     pub stats: VaultStats,
     pub app_db: Option<VaultDatabase>,
@@ -93,6 +98,7 @@ impl PartialEq for SettingsWindowProps {
             && self.initial_show_hint == other.initial_show_hint
             && self.initial_auto_reopen == other.initial_auto_reopen
             && self.initial_hw_accel == other.initial_hw_accel
+            && self.initial_language == other.initial_language
             && self.vault == other.vault
             && self.stats == other.stats
     }
@@ -120,6 +126,7 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
         initial_show_hint: (state.show_inline_hint)(),
         initial_auto_reopen: (state.auto_reopen_vault)(),
         initial_hw_accel: (state.hardware_acceleration)(),
+        initial_language: (state.language)(),
         vault,
         stats: (state.vault_stats)(),
         app_db: (state.app_db)(),
@@ -160,8 +167,16 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let mut show_hint = use_signal(|| props.initial_show_hint);
     let mut auto_reopen = use_signal(|| props.initial_auto_reopen);
     let mut hw_accel = use_signal(|| props.initial_hw_accel);
+    let mut language = use_signal(|| props.initial_language);
     let mut gpu_renderer = use_signal(|| "Detecting GPU...".to_string());
     let mut status_note = use_signal(|| None::<String>);
+
+    let win_center = use_window();
+    let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
+    if !did_center.get() {
+        did_center.set(true);
+        crate::center_window(&win_center, 920.0, 680.0);
+    }
 
     use_effect(move || {
         let mut eval = document::eval(
@@ -367,7 +382,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Orynthia Version 0.1.0" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Rust · Dioxus 0.7 · Tailwind CSS v4 · SQLite FTS5"
+                                                        "Rust · Dioxus 0.7 · Tailwind CSS v4 · .oryntia JSON"
                                                     }
                                                 }
                                                 Badge { variant: BadgeVariant::Secondary, "Desktop" }
@@ -375,12 +390,51 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
-                                                    div { class: "text-sm font-medium", "Codebase SQLite Database" }
-                                                    div { class: "text-xs text-muted-foreground font-mono",
-                                                        "data/mindvault.sqlite"
+                                                    div { class: "text-sm font-medium",
+                                                        "{strings(language()).language}"
+                                                    }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "{strings(language()).language_desc}"
                                                     }
                                                 }
-                                                Badge { variant: BadgeVariant::Outline, "WAL + FTS5" }
+                                                Dropdown {
+                                                    DropdownTrigger {
+                                                        class: "h-8 min-w-36 rounded-md border border-border bg-background px-3 text-xs text-foreground flex items-center justify-between gap-2 hover:bg-accent/50 transition-colors cursor-pointer outline-none focus:ring-1 focus:ring-primary",
+                                                        span { "{language().label()}" }
+                                                        ChevronDownIcon { size: 14, class: "text-muted-foreground" }
+                                                    }
+                                                    DropdownContent {
+                                                        side: OverlaySide::Bottom,
+                                                        align: OverlayAlign::End,
+                                                        class: "w-48 max-h-64 overflow-y-auto",
+                                                        for lang in AppLanguage::ALL {
+                                                            DropdownItem {
+                                                                class: "text-xs flex items-center justify-between cursor-pointer",
+                                                                onclick: {
+                                                                    let tx_lang = props.tx.clone();
+                                                                    move |_| {
+                                                                        language.set(lang);
+                                                                        let _ = tx_lang.send(SettingsEvent::Language(lang));
+                                                                    }
+                                                                },
+                                                                span { "{lang.label()}" }
+                                                                if language() == lang {
+                                                                    CheckIcon { size: 13, class: "text-primary" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "App JSON Store" }
+                                                    div { class: "text-xs text-muted-foreground font-mono",
+                                                        "data/orynthia_app.json"
+                                                    }
+                                                }
+                                                Badge { variant: BadgeVariant::Outline, "JSON" }
                                             }
 
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
@@ -615,7 +669,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
-                                                    div { class: "text-sm font-medium", "SQLite Engine Tuning" }
+                                                    div { class: "text-sm font-medium", ".oryntia JSON Index" }
                                                     div { class: "text-xs text-muted-foreground",
                                                         "WAL mode, NORMAL sync, 16 MB page cache, and hash-based incremental indexing."
                                                     }
@@ -655,7 +709,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Optimize & Compact Databases" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Run PRAGMA optimize and VACUUM on app & vault SQLite files."
+                                                        "Compact and rewrite .oryntia/index.json and settings.json."
                                                     }
                                                     if let Some(msg) = status_note() {
                                                         div { class: "text-xs text-primary pt-1", "{msg}" }
@@ -737,7 +791,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 }
                                             }
                                             p { class: "text-xs text-muted-foreground leading-relaxed",
-                                                "Markdown files remain the source of truth on disk, while SQLite + FTS5 indexes relationships, backlinks, aliases, tags, and search."
+                                                "Markdown files remain the source of truth on disk, while .oryntia/index.json caches vault structure, relationships, backlinks, aliases, tags, and search."
                                             }
                                         }
                                     },

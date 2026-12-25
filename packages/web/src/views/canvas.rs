@@ -24,6 +24,7 @@ enum CanvasTool {
     Arrow,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ResizeHandle {
     Nw,

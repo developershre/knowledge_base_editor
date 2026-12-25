@@ -14,6 +14,7 @@ use ui::icons::{
     SettingsIcon, TrashIcon,
 };
 
+use crate::i18n::strings;
 use crate::state::{LeftPanel, WorkspaceState};
 use crate::views::open_settings_window;
 
@@ -48,14 +49,7 @@ pub fn LeftSidebar() -> Element {
                 LeftPanel::Explorer => {
                     rsx! {
                         // Compact explorer action bar
-                        div { class: "h-10 px-3 flex items-center justify-between text-sm text-muted-foreground",
-                            span { class: "font-medium text-foreground/80 truncate",
-                                if let Some(v) = &vault {
-                                    "{v.name}"
-                                } else {
-                                    "Explorer"
-                                }
-                            }
+                        div { class: "h-10 px-3 flex items-center justify-center text-sm text-muted-foreground",
                             div { class: "flex items-center gap-0.5",
                                 button {
                                     r#type: "button",
@@ -283,18 +277,24 @@ pub fn LeftSidebar() -> Element {
                     }
                 }
             // Bottom Obsidian-style Added Folders Dropdown Footer
-            div { class: "relative h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between",
+            div { class: "relative  h-10 shrink-0 border-t border-sidebar-border px-2.5 flex items-center justify-between",
                 button {
                     r#type: "button",
                     title: "Manage added folders",
-                    class: "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium text-foreground/90 hover:bg-sidebar-accent max-w-48",
+                    class: "w-full flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium text-foreground/90 hover:bg-sidebar-accent max-w-48",
                     onclick: move |_| vault_menu_open.set(!vault_menu_open()),
                     ChevronsUpDownIcon { size: 14, class: "text-muted-foreground" }
                     span { class: "truncate", "{vault_label}" }
                 }
 
                 if vault_menu_open() {
-                    div { class: "absolute bottom-11 left-2 w-52 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs",
+                    div {
+                        class: "fixed inset-0 z-30",
+                        onclick: move |_| vault_menu_open.set(false),
+                    }
+                    div {
+                        class: "absolute bottom-11 left-2 w-52 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs",
+                        onclick: move |e| e.stop_propagation(),
                         if !known_vaults.is_empty() {
                             div { class: "max-h-48 overflow-y-auto space-y-0.5 pb-1 border-b border-border/60 mb-1",
                                 for entry in known_vaults {
@@ -341,7 +341,7 @@ pub fn LeftSidebar() -> Element {
                                     );
                                 },
                                 FolderOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                "Manage vaults..."
+                                "{strings((state.language)()).manage_vaults}"
                             }
                         }
                     }
