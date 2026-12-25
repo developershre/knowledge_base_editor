@@ -875,11 +875,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     class: "h-8 w-44 text-xs",
                                                     on_value_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |v: String| {
                                                             new_note_folder.set(v.clone());
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("new_note_folder", &v);
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::NewNoteFolder(v));
                                                         }
                                                     },
                                                 }
@@ -895,11 +897,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     class: "h-8 w-44 text-xs",
                                                     on_value_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |v: String| {
                                                             attachment_folder.set(v.clone());
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("attachment_folder", &v);
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::AttachmentFolder(v));
                                                         }
                                                     },
                                                 }
@@ -913,11 +917,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     checked: confirm_delete(),
                                                     on_checked_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |next| {
                                                             confirm_delete.set(next);
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("confirm_delete", if next { "true" } else { "false" });
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::ConfirmDelete(next));
                                                         }
                                                     },
                                                 }
@@ -990,11 +996,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_backlinks(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_backlinks.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_backlinks", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginBacklinks(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginBacklinks),
@@ -1005,11 +1013,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_canvas(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_canvas.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_canvas", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginCanvas(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginCanvas),
@@ -1020,11 +1030,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_cmd(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_cmd.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_command_palette", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginCommandPalette(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginCommandPalette),
@@ -1035,11 +1047,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_daily(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_daily.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_daily_notes", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginDailyNotes(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginDailyNotes),
@@ -1050,11 +1064,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_recovery(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_recovery.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_file_recovery", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginFileRecovery(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginFileRecovery),
@@ -1065,11 +1081,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_switcher(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_switcher.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_quick_switcher", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginQuickSwitcher(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginQuickSwitcher),
@@ -1080,11 +1098,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                 enabled: plug_templates(),
                                                 on_toggle: {
                                                     let db_p = props.app_db.clone();
+                                                    let tx_p = props.tx.clone();
                                                     move |next| {
                                                         plug_templates.set(next);
                                                         if let Some(ref db) = db_p {
                                                             let _ = db.set_setting("plugin_templates", if next { "true" } else { "false" });
                                                         }
+                                                        let _ = tx_p.send(SettingsEvent::PluginTemplates(next));
                                                     }
                                                 },
                                                 on_open: move |_| section.set(SettingsSection::PluginTemplates),
@@ -1190,11 +1210,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     class: "h-8 w-44 text-xs",
                                                     on_value_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |v: String| {
                                                             daily_folder.set(v.clone());
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("daily_notes_folder", &v);
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::DailyNotesFolder(v));
                                                         }
                                                     },
                                                 }
@@ -1210,11 +1232,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     class: "h-8 w-44 text-xs font-mono",
                                                     on_value_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |v: String| {
                                                             daily_format.set(v.clone());
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("daily_notes_format", &v);
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::DailyNotesFormat(v));
                                                         }
                                                     },
                                                 }
@@ -1296,11 +1320,13 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                     class: "h-8 w-44 text-xs",
                                                     on_value_change: {
                                                         let db_p = props.app_db.clone();
+                                                        let tx_p = props.tx.clone();
                                                         move |v: String| {
                                                             templates_folder.set(v.clone());
                                                             if let Some(ref db) = db_p {
                                                                 let _ = db.set_setting("templates_folder", &v);
                                                             }
+                                                            let _ = tx_p.send(SettingsEvent::TemplatesFolder(v));
                                                         }
                                                     },
                                                 }

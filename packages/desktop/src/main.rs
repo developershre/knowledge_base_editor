@@ -212,6 +212,19 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         );
                         listener_state.notify("Restart Orynthia to apply GPU rendering change");
                     }
+                    SettingsEvent::NewNoteFolder(v) => listener_state.new_note_folder.set(v),
+                    SettingsEvent::AttachmentFolder(v) => listener_state.attachment_folder.set(v),
+                    SettingsEvent::ConfirmDelete(v) => listener_state.confirm_delete.set(v),
+                    SettingsEvent::DailyNotesFolder(v) => listener_state.daily_notes_folder.set(v),
+                    SettingsEvent::DailyNotesFormat(v) => listener_state.daily_notes_format.set(v),
+                    SettingsEvent::TemplatesFolder(v) => listener_state.templates_folder.set(v),
+                    SettingsEvent::PluginBacklinks(v) => listener_state.plugin_backlinks.set(v),
+                    SettingsEvent::PluginCanvas(v) => listener_state.plugin_canvas.set(v),
+                    SettingsEvent::PluginCommandPalette(v) => listener_state.plugin_command_palette.set(v),
+                    SettingsEvent::PluginDailyNotes(v) => listener_state.plugin_daily_notes.set(v),
+                    SettingsEvent::PluginFileRecovery(v) => listener_state.plugin_file_recovery.set(v),
+                    SettingsEvent::PluginQuickSwitcher(v) => listener_state.plugin_quick_switcher.set(v),
+                    SettingsEvent::PluginTemplates(v) => listener_state.plugin_templates.set(v),
                     SettingsEvent::RebuildIndex => listener_state.rebuild_database_index(),
                     SettingsEvent::OptimizeDb => listener_state.optimize_databases(),
                 }
@@ -263,6 +276,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let mut note_title_input = use_signal(String::new);
     let mut canvas_title_input = use_signal(String::new);
     let mut cmd_query = use_signal(String::new);
+    let mut cmd_selected = use_signal(|| 0usize);
 
     rsx! {
         // Global app resources
@@ -385,8 +399,12 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
                         e.prevent_default();
-                        state.left_sidebar_open.set(true);
-                        state.left_panel.set(LeftPanel::Search);
+                        if (state.plugin_quick_switcher)() {
+                            state.left_sidebar_open.set(true);
+                            state.left_panel.set(LeftPanel::Search);
+                        } else {
+                            state.notify("Quick switcher is disabled in Settings");
+                        }
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") && shift => {
                         e.prevent_default();
@@ -401,8 +419,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("p") => {
                         e.prevent_default();
-                        cmd_query.set(String::new());
-                        state.command_palette_open.set(!(state.command_palette_open)());
+                        if (state.plugin_command_palette)() {
+                            cmd_query.set(String::new());
+                            cmd_selected.set(0);
+                            state.command_palette_open.set(!(state.command_palette_open)());
+                        } else {
+                            state.notify("Command palette is disabled in Settings");
+                        }
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("w") => {
                         e.prevent_default();
@@ -475,119 +498,142 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
             }
 
             // Command Palette (Ctrl + P)
-            Dialog {
-                open: command_palette_open,
-                on_open_change: move |open: bool| {
-                    state.command_palette_open.set(open);
-                    if !open {
-                        cmd_query.set(String::new());
-                    }
-                },
-                DialogContent { class: "max-w-md p-0 overflow-hidden",
-                    div { class: "p-3 border-b border-border",
-                        input {
-                            r#type: "text",
-                            placeholder: "Type a command...",
-                            autofocus: true,
-                            onmounted: move |evt| async move {
-                                let _ = evt.set_focus(true).await;
-                            },
-                            class: "w-full h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
-                            value: "{cmd_query}",
-                            oninput: move |e| cmd_query.set(e.value()),
-                        }
-                    }
-                    div { class: "max-h-72 overflow-y-auto p-1.5 space-y-0.5 text-xs",
-                        {
-                            let q = cmd_query().trim().to_ascii_lowercase();
-                            let win_cmd = window.clone();
-                            let win_mgr = window.clone();
-                            let commands: Vec<(&'static str, &'static str, &'static str)> = vec![
-                                ("new_note", "New note", "Ctrl + N"),
-                                ("new_canvas", "New canvas", ""),
-                                ("new_folder", "New folder", "Ctrl + Shift + N"),
-                                ("new_tab", "New tab", "Ctrl + T"),
-                                ("save", "Save active note", "Ctrl + S"),
-                                ("go_back", "Navigate back", "Alt + Left"),
-                                ("go_forward", "Navigate forward", "Alt + Right"),
-                                ("toggle_mode", "Toggle Reading / Source mode", "Ctrl + E"),
-                                ("find_note", "Find in current note", "Ctrl + F"),
-                                ("search_vault", "Search vault", "Ctrl + Shift + F"),
-                                ("graph", "Open Knowledge Graph", "Ctrl + G"),
-                                ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
-                                ("toggle_right", "Toggle Right Sidebar", "Ctrl + Shift + \\"),
-                                ("toggle_theme", "Toggle Dark / Light theme", ""),
-                                ("manage_vaults", "Manage vaults...", ""),
-                                ("settings", "Open Settings", "Ctrl + ,"),
-                            ];
-                            let filtered: Vec<_> = commands
-                                .into_iter()
-                                .filter(|(_, label, _)| q.is_empty() || label.to_ascii_lowercase().contains(&q))
-                                .collect();
-                            rsx! {
-                                for (id, label, shortcut) in filtered {
-                                    {
-                                        let win_c = win_cmd.clone();
-                                        let win_m = win_mgr.clone();
-                                        rsx! {
-                                            button {
-                                                r#type: "button",
-                                                class: "w-full flex items-center justify-between rounded-md px-3 py-2 text-left hover:bg-accent text-foreground cursor-pointer",
-                                                onclick: move |_| {
+            {
+                let q = cmd_query().trim().to_ascii_lowercase();
+                let mut commands: Vec<(&'static str, &'static str, &'static str)> = vec![
+                    ("new_note", "New note", "Ctrl + N"),
+                    ("new_folder", "New folder", "Ctrl + Shift + N"),
+                    ("new_tab", "New tab", "Ctrl + T"),
+                    ("close_tab", "Close current tab", "Ctrl + W"),
+                    ("next_tab", "Next tab", "Ctrl + Tab"),
+                    ("prev_tab", "Previous tab", "Ctrl + Shift + Tab"),
+                    ("save", "Save active note", "Ctrl + S"),
+                    ("go_back", "Navigate back", "Alt + Left"),
+                    ("go_forward", "Navigate forward", "Alt + Right"),
+                    ("toggle_mode", "Toggle Reading / Source mode", "Ctrl + E"),
+                    ("find_note", "Find in current note", "Ctrl + F"),
+                    ("search_vault", "Search vault", "Ctrl + Shift + F"),
+                    ("graph", "Toggle Knowledge Graph", "Ctrl + G"),
+                    ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
+                    ("toggle_right", "Toggle Right Sidebar", "Ctrl + Shift + \\"),
+                    ("toggle_theme", "Toggle Dark / Light theme", ""),
+                    ("rebuild_index", "Refresh & rebuild vault index", ""),
+                    ("optimize_db", "Optimize & compact storage", ""),
+                    ("manage_vaults", "Manage vaults...", ""),
+                    ("settings", "Open Settings", "Ctrl + ,"),
+                ];
+                if (state.plugin_daily_notes)() {
+                    commands.insert(1, ("daily_note", "Open today's daily note", ""));
+                }
+                if (state.plugin_canvas)() {
+                    commands.insert(2, ("new_canvas", "New canvas", ""));
+                }
+                let filtered: Vec<_> = commands
+                    .into_iter()
+                    .filter(|(_, label, shortcut)| {
+                        q.is_empty()
+                            || label.to_ascii_lowercase().contains(&q)
+                            || shortcut.to_ascii_lowercase().contains(&q)
+                    })
+                    .collect();
+                let filtered_len = filtered.len();
+                let active_cmd_idx = if filtered_len == 0 {
+                    0
+                } else {
+                    cmd_selected().min(filtered_len - 1)
+                };
+                let filtered_for_enter = filtered.clone();
+                let win_enter = window.clone();
+                let win_list = window.clone();
+
+                rsx! {
+                    Dialog {
+                        open: command_palette_open,
+                        on_open_change: move |open: bool| {
+                            state.command_palette_open.set(open);
+                            if !open {
+                                cmd_query.set(String::new());
+                                cmd_selected.set(0);
+                            }
+                        },
+                        DialogContent { class: "max-w-md p-0 overflow-hidden",
+                            div { class: "p-3 border-b border-border",
+                                input {
+                                    r#type: "text",
+                                    placeholder: "Type a command...",
+                                    autofocus: true,
+                                    onmounted: move |evt| async move {
+                                        let _ = evt.set_focus(true).await;
+                                    },
+                                    class: "w-full h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
+                                    value: "{cmd_query}",
+                                    oninput: move |e| {
+                                        cmd_query.set(e.value());
+                                        cmd_selected.set(0);
+                                    },
+                                    onkeydown: move |e: KeyboardEvent| {
+                                        match e.key() {
+                                            Key::ArrowDown => {
+                                                e.prevent_default();
+                                                if filtered_len > 0 {
+                                                    cmd_selected.set((active_cmd_idx + 1) % filtered_len);
+                                                }
+                                            }
+                                            Key::ArrowUp => {
+                                                e.prevent_default();
+                                                if filtered_len > 0 {
+                                                    cmd_selected.set((active_cmd_idx + filtered_len - 1) % filtered_len);
+                                                }
+                                            }
+                                            Key::Enter => {
+                                                e.prevent_default();
+                                                if let Some(&(id, _, _)) = filtered_for_enter.get(active_cmd_idx) {
                                                     state.command_palette_open.set(false);
-                                                    match id {
-                                                        "new_note" => { state.create_untitled_note(); }
-                                                        "new_canvas" => { state.create_untitled_canvas(); }
-                                                        "new_folder" => { state.create_untitled_folder(); }
-                                                        "new_tab" => { state.new_tab(); }
-                                                        "save" => { state.save_active_note(); }
-                                                        "go_back" => { state.go_back(); }
-                                                        "go_forward" => { state.go_forward(); }
-                                                        "toggle_mode" => {
-                                                            state.commit_block_edit();
-                                                            let next = if (state.editor_mode)() == EditorMode::Source {
-                                                                EditorMode::Hybrid
-                                                            } else {
-                                                                EditorMode::Source
-                                                            };
-                                                            state.editor_mode.set(next);
-                                                        }
-                                                        "find_note" => {
-                                                            if (state.active_note_path)().is_some() {
-                                                                state.find_in_note_open.set(true);
-                                                            }
-                                                        }
-                                                        "search_vault" => {
-                                                            state.left_sidebar_open.set(true);
-                                                            state.left_panel.set(LeftPanel::Search);
-                                                        }
-                                                        "graph" => {
-                                                            if (state.active_page)() == state::ActivePage::Workspace
-                                                                && (state.active_note_path)().is_some()
-                                                            {
-                                                                let next = !(state.graph_split_open)();
-                                                                state.graph_split_open.set(next);
-                                                            } else {
-                                                                state.active_page.set(state::ActivePage::Graph);
-                                                            }
-                                                        }
-                                                        "toggle_left" => { state.left_sidebar_open.set(!(state.left_sidebar_open)()); }
-                                                        "toggle_right" => { state.right_sidebar_open.set(!(state.right_sidebar_open)()); }
-                                                        "toggle_theme" => { state.set_dark_mode(!(state.dark_mode)()); }
-                                                        "manage_vaults" => {
-                                                            views::open_vault_manager_window(
-                                                                (state.dark_mode)(),
-                                                                (state.hardware_acceleration)(),
-                                                                &win_m,
-                                                            );
-                                                        }
-                                                        "settings" => { open_settings_window(&state, &win_c); }
-                                                        _ => {}
+                                                    cmd_query.set(String::new());
+                                                    cmd_selected.set(0);
+                                                    execute_palette_command(id, state, &win_enter);
+                                                }
+                                            }
+                                            Key::Escape => {
+                                                e.prevent_default();
+                                                state.command_palette_open.set(false);
+                                                cmd_query.set(String::new());
+                                                cmd_selected.set(0);
+                                            }
+                                            _ => {}
+                                        }
+                                    },
+                                }
+                            }
+                            div { class: "max-h-72 overflow-y-auto p-1.5 space-y-0.5 text-xs",
+                                if filtered.is_empty() {
+                                    div { class: "px-3 py-6 text-center text-muted-foreground",
+                                        "No matching commands."
+                                    }
+                                } else {
+                                    for (idx, (id, label, shortcut)) in filtered.into_iter().enumerate() {
+                                        {
+                                            let win_c = win_list.clone();
+                                            let is_sel = idx == active_cmd_idx;
+                                            rsx! {
+                                                button {
+                                                    r#type: "button",
+                                                    class: if is_sel {
+                                                        "w-full flex items-center justify-between rounded-md px-3 py-2 text-left bg-accent text-accent-foreground cursor-pointer"
+                                                    } else {
+                                                        "w-full flex items-center justify-between rounded-md px-3 py-2 text-left hover:bg-accent/60 text-foreground cursor-pointer"
+                                                    },
+                                                    onmouseenter: move |_| cmd_selected.set(idx),
+                                                    onclick: move |_| {
+                                                        state.command_palette_open.set(false);
+                                                        cmd_query.set(String::new());
+                                                        cmd_selected.set(0);
+                                                        execute_palette_command(id, state, &win_c);
+                                                    },
+                                                    span { "{label}" }
+                                                    if !shortcut.is_empty() {
+                                                        span { class: "text-[10px] text-muted-foreground font-mono", "{shortcut}" }
                                                     }
-                                                },
-                                                span { "{label}" }
-                                                if !shortcut.is_empty() {
-                                                    span { class: "text-[10px] text-muted-foreground font-mono", "{shortcut}" }
                                                 }
                                             }
                                         }
@@ -650,6 +696,52 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 }
                             },
                             "Create Note"
+                        }
+                    }
+                }
+            }
+
+            // Confirm Delete Dialog (when confirm_delete is enabled in Settings)
+            Dialog {
+                open: (state.pending_delete)().is_some(),
+                on_open_change: move |open: bool| {
+                    if !open {
+                        state.pending_delete.set(None);
+                    }
+                },
+                DialogContent {
+                    div { class: "flex flex-col space-y-1.5",
+                        DialogTitle { "Confirm Deletion" }
+                        DialogDescription {
+                            match (state.pending_delete)() {
+                                Some(state::PendingDelete::Folder(ref p)) => {
+                                    format!("Permanently delete folder \"{}\" and all files inside it?", p.display())
+                                }
+                                Some(state::PendingDelete::File(ref p)) => {
+                                    format!("Permanently delete \"{}\"?", p.display())
+                                }
+                                None => String::new(),
+                            }
+                        }
+                    }
+                    div { class: "flex justify-end gap-2 mt-3",
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            onclick: move |_| state.pending_delete.set(None),
+                            "Cancel"
+                        }
+                        Button {
+                            variant: ButtonVariant::Destructive,
+                            onclick: move |_| {
+                                if let Some(target) = (state.pending_delete)() {
+                                    state.pending_delete.set(None);
+                                    match target {
+                                        state::PendingDelete::File(p) => state.delete_document_now(p),
+                                        state::PendingDelete::Folder(p) => state.delete_folder_now(p),
+                                    }
+                                }
+                            },
+                            "Delete"
                         }
                     }
                 }
@@ -737,5 +829,97 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
         }
+    }
+}
+
+fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopContext) {
+    match id {
+        "new_note" => {
+            state.create_untitled_note();
+        }
+        "daily_note" => {
+            state.open_today_daily_note();
+        }
+        "new_canvas" => {
+            state.create_untitled_canvas();
+        }
+        "new_folder" => {
+            state.create_untitled_folder();
+        }
+        "new_tab" => {
+            state.new_tab();
+        }
+        "close_tab" => {
+            state.close_active_tab();
+        }
+        "next_tab" => {
+            state.next_tab();
+        }
+        "prev_tab" => {
+            state.prev_tab();
+        }
+        "save" => {
+            state.save_active_note();
+        }
+        "go_back" => {
+            state.go_back();
+        }
+        "go_forward" => {
+            state.go_forward();
+        }
+        "toggle_mode" => {
+            state.commit_block_edit();
+            let next = if (state.editor_mode)() == EditorMode::Source {
+                EditorMode::Hybrid
+            } else {
+                EditorMode::Source
+            };
+            state.editor_mode.set(next);
+        }
+        "find_note" => {
+            if (state.active_note_path)().is_some() {
+                state.find_in_note_open.set(true);
+            }
+        }
+        "search_vault" => {
+            state.left_sidebar_open.set(true);
+            state.left_panel.set(LeftPanel::Search);
+        }
+        "graph" => {
+            if (state.active_page)() == state::ActivePage::Workspace
+                && (state.active_note_path)().is_some()
+            {
+                let next = !(state.graph_split_open)();
+                state.graph_split_open.set(next);
+            } else {
+                state.active_page.set(state::ActivePage::Graph);
+            }
+        }
+        "toggle_left" => {
+            state.left_sidebar_open.set(!(state.left_sidebar_open)());
+        }
+        "toggle_right" => {
+            state.right_sidebar_open.set(!(state.right_sidebar_open)());
+        }
+        "toggle_theme" => {
+            state.set_dark_mode(!(state.dark_mode)());
+        }
+        "rebuild_index" => {
+            state.rebuild_database_index();
+        }
+        "optimize_db" => {
+            state.optimize_databases();
+        }
+        "manage_vaults" => {
+            views::open_vault_manager_window(
+                (state.dark_mode)(),
+                (state.hardware_acceleration)(),
+                win,
+            );
+        }
+        "settings" => {
+            open_settings_window(&state, win);
+        }
+        _ => {}
     }
 }

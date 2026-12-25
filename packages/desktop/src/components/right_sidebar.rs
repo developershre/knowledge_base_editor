@@ -59,16 +59,18 @@ pub fn RightSidebar() -> Element {
 
                 // Icon-only panel selector tabs (Obsidian right-panel style)
                 div { class: "h-10 px-2.5 border-b border-sidebar-border flex items-center gap-1.5",
-                    button {
-                        r#type: "button",
-                        title: "Backlinks",
-                        class: if active == RightPanel::Backlinks {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                        },
-                        onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
-                        LinkIcon { size: 16 }
+                    if (state.plugin_backlinks)() {
+                        button {
+                            r#type: "button",
+                            title: "Backlinks",
+                            class: if active == RightPanel::Backlinks {
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
+                            } else {
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                            },
+                            onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
+                            LinkIcon { size: 16 }
+                        }
                     }
                     button {
                         r#type: "button",
