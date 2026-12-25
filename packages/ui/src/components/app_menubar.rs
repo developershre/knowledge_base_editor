@@ -206,7 +206,7 @@ pub fn AppMenubar(props: AppMenubarProps) -> Element {
                     MenubarItem {
                         onclick: move |_| props.on_open_about.call(()),
                         InfoIcon { class: "mr-2 text-muted-foreground" }
-                        "About MindVault"
+                        "About Orynthia"
                     }
                 }
             }
