@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use dioxus::desktop::{use_window, DesktopContext, LogicalSize, WindowBuilder};
+use dioxus::desktop::{use_window, DesktopContext, WindowBuilder};
 use dioxus::prelude::*;
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dropdown::{
@@ -27,10 +27,14 @@ pub fn open_vault_manager_window(dark_mode: bool, hw_accel: bool, window: &Deskt
         win.set_focus();
         return;
     }
-    let wb = WindowBuilder::new()
-        .with_title("Manage vaults - Orynthia")
-        .with_decorations(false)
-        .with_inner_size(LogicalSize::new(820.0, 560.0));
+    let wb = crate::with_centered_window_bounds(
+        WindowBuilder::new()
+            .with_title("Manage vaults - Orynthia")
+            .with_decorations(false),
+        window,
+        820.0,
+        560.0,
+    );
 
     let cfg = crate::desktop_window_config(wb, hw_accel);
 
@@ -46,6 +50,7 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
     let state = WorkspaceState::new();
     use_context_provider(|| state);
     let window = use_window();
+    let win_devtools = window.clone();
     let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     if !did_center.get() {
         did_center.set(true);
@@ -53,7 +58,7 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
         VAULT_MANAGER_WINDOW.with(|slot| {
             *slot.borrow_mut() = Some(win_reg);
         });
-        crate::center_window(&window, 820.0, 560.0);
+        crate::schedule_center_window(window, 820.0, 560.0);
     }
     use_drop(move || {
         VAULT_MANAGER_WINDOW.with(|slot| {
@@ -65,7 +70,15 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
     rsx! {
         document::Link { rel: "stylesheet", href: ui::TAILWIND_CSS }
         document::Link { rel: "stylesheet", href: crate::MAIN_CSS }
-        div { class: "{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground",
+        div {
+            tabindex: 0,
+            class: "{theme_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none",
+            onkeydown: move |e: KeyboardEvent| {
+                if crate::is_devtools_shortcut(&e) {
+                    e.prevent_default();
+                    crate::toggle_devtools(&win_devtools);
+                }
+            },
             WelcomeView { is_standalone_manager: true }
         }
     }
@@ -83,7 +96,7 @@ fn open_target_vault(
     } else {
         state.open_vault_path(target);
         state.complete_onboarding();
-        crate::center_window(&win, 1280.0, 820.0);
+        crate::schedule_center_window(win, 1280.0, 820.0);
     }
 }
 
@@ -115,9 +128,9 @@ pub fn WelcomeView(#[props(default = false)] is_standalone_manager: bool) -> Ele
     use_effect(move || {
         if !is_standalone_manager {
             if has_vaults {
-                crate::center_window(&win_effect, 820.0, 560.0);
+                crate::schedule_center_window(win_effect.clone(), 820.0, 560.0);
             } else {
-                crate::center_window(&win_effect, 780.0, 640.0);
+                crate::schedule_center_window(win_effect.clone(), 780.0, 640.0);
             }
         }
     });

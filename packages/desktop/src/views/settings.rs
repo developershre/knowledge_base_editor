@@ -173,14 +173,16 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
         tx,
     };
 
-    let cfg = crate::desktop_window_config(
+    let wb = crate::with_centered_window_bounds(
         WindowBuilder::new()
             .with_title(vault_title)
             .with_decorations(false)
-            .with_inner_size(LogicalSize::new(920.0, 680.0))
             .with_min_inner_size(LogicalSize::new(680.0, 480.0)),
-        (state.hardware_acceleration)(),
+        window,
+        920.0,
+        680.0,
     );
+    let cfg = crate::desktop_window_config(wb, (state.hardware_acceleration)());
 
     window.new_window(VirtualDom::new_with_props(SettingsWindow, props), cfg);
 }
@@ -245,7 +247,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
         SETTINGS_WINDOW.with(|slot| {
             *slot.borrow_mut() = Some(win_reg);
         });
-        crate::center_window(&win_center, 920.0, 680.0);
+        crate::schedule_center_window(win_center, 920.0, 680.0);
     }
     use_drop(move || {
         SETTINGS_WINDOW.with(|slot| {
@@ -289,6 +291,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let win_close = window.clone();
     let win_close_ctx = window.clone();
     let win_esc = window.clone();
+    let win_devtools = window.clone();
     let window_title = props
         .vault
         .as_ref()
@@ -326,6 +329,11 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                 "h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none outline-none border-2 border-border"
             },
             onkeydown: move |e: KeyboardEvent| {
+                if crate::is_devtools_shortcut(&e) {
+                    e.prevent_default();
+                    crate::toggle_devtools(&win_devtools);
+                    return;
+                }
                 if e.key() == Key::Escape {
                     win_esc.close();
                 }

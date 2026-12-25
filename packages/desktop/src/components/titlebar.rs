@@ -164,7 +164,7 @@ pub fn DesktopTitlebar() -> Element {
             }
 
             // Connected Obsidian-style Tab Strip + Draggable Window Area
-            div { class: "flex-1 h-full flex items-end min-w-0 pl-1.5",
+            div { class: "flex-1 h-full flex items-end min-w-0 pl-3",
                 div { class: "flex items-end gap-0.5 max-w-[72%] h-full pt-1.5",
                     for (idx, tab) in tabs.iter().enumerate() {
                         {
@@ -174,11 +174,43 @@ pub fn DesktopTitlebar() -> Element {
                                 div {
                                     key: "{idx}-{label}",
                                     class: if is_active {
-                                        "group h-full min-w-44 max-w-64 shrink-0 px-3.5 rounded-t-md bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
+                                        "group h-full min-w-44 max-w-64 shrink-0 px-3.5 rounded-t-xl bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
                                     } else {
-                                        "group h-[calc(100%-2px)] min-w-36 max-w-56 shrink-0 px-3.5 rounded-t-md hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
+                                        "group h-[calc(100%-2px)] min-w-36 max-w-56 shrink-0 px-3.5 rounded-t-xl hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
                                     },
                                     onclick: move |_| state.select_tab(idx),
+                                    if is_active {
+                                        svg {
+                                            class: "pointer-events-none",
+                                            style: "position: absolute; left: -10px; bottom: 0; width: 10px; height: 10px;",
+                                            view_box: "0 0 10 10",
+                                            fill: "none",
+                                            path {
+                                                d: "M 0 9.5 A 9.5 9.5 0 0 0 9.5 0 L 10 0 L 10 10 L 0 10 Z",
+                                                fill: "var(--background)",
+                                            }
+                                            path {
+                                                d: "M 0 9.5 A 9.5 9.5 0 0 0 9.5 0",
+                                                stroke: "var(--border)",
+                                                stroke_width: "1",
+                                            }
+                                        }
+                                        svg {
+                                            class: "pointer-events-none",
+                                            style: "position: absolute; right: -10px; bottom: 0; width: 10px; height: 10px;",
+                                            view_box: "0 0 10 10",
+                                            fill: "none",
+                                            path {
+                                                d: "M 0 0 L 0.5 0 A 9.5 9.5 0 0 0 10 9.5 L 10 10 L 0 10 Z",
+                                                fill: "var(--background)",
+                                            }
+                                            path {
+                                                d: "M 0.5 0 A 9.5 9.5 0 0 0 10 9.5",
+                                                stroke: "var(--border)",
+                                                stroke_width: "1",
+                                            }
+                                        }
+                                    }
                                     span { class: "truncate", "{label}" }
                                     button {
                                         r#type: "button",
@@ -198,7 +230,8 @@ pub fn DesktopTitlebar() -> Element {
                     button {
                         r#type: "button",
                         title: "New tab",
-                        class: "h-8 w-8 mb-0.5 ml-0.5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
+                        style: "margin-left: 10px;",
+                        class: "h-8 w-8 mb-0.5 rounded-lg inline-flex items-center justify-center text-muted-foreground hover:bg-accent/70 hover:text-foreground shrink-0",
                         onclick: move |_| state.new_tab(),
                         PlusIcon { size: 16 }
                     }

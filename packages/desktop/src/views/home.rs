@@ -1,7 +1,6 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use mindvault_core::DocumentKind;
-use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut,
@@ -256,8 +255,8 @@ pub fn Home() -> Element {
                                                     .map(|v| v.root_path.join(&rel_path_for_menu).display().to_string())
                                                     .unwrap_or_else(|| rel_path_for_menu.display().to_string());
                                                 let copy_for_btn = copy_path_str.clone();
-                                                let default_app_path = copy_path_str.clone();
-                                                let explorer_path = copy_path_str;
+                                                let default_app_path = copy_path_str;
+                                                let explorer_rel = rel_path_for_menu.clone();
                                                 let del_rel = rel_path_for_menu.clone();
                                                 rsx! {
                                                     button {
@@ -329,10 +328,7 @@ pub fn Home() -> Element {
                                                         class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                         onclick: move |_| {
                                                             note_menu_open.set(false);
-                                                            #[cfg(target_os = "windows")]
-                                                            let _ = std::process::Command::new("explorer")
-                                                                .arg(format!("/select,{explorer_path}"))
-                                                                .spawn();
+                                                            state.show_in_system_explorer(&explorer_rel);
                                                         },
                                                         ArrowDiagonalIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                         "{tr.show_in_explorer}"
@@ -436,15 +432,10 @@ pub fn Home() -> Element {
                             div { class: "flex-1 flex items-center justify-center p-6 min-h-0 overflow-hidden",
                                 div { class: "w-full max-w-xs space-y-5",
                                     div { class: "flex flex-col items-center text-center gap-1.5",
-                                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "h-8 w-8 rounded-lg" }
+                                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "size-12 rounded-sm" }
                                         div { class: "flex items-center gap-2",
                                             h1 { class: "text-base font-semibold tracking-tight text-foreground",
                                                 "Orynthia"
-                                            }
-                                            if let Some(v) = &vault {
-                                                Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0",
-                                                    "{v.name}"
-                                                }
                                             }
                                         }
                                     }

@@ -7,9 +7,12 @@ use state::{
     MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
 };
 use ui::components::ui::button::{Button, ButtonVariant};
-use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
+use ui::components::ui::dialog::{
+    Dialog, DialogContent, DialogDescription, DialogOverlay, DialogTitle, DismissBehavior,
+};
 use ui::components::ui::input::Input;
 use ui::components::ui::label::Label;
+use ui::icons::CloseIcon;
 use views::{open_settings_window, Home, WelcomeView};
 
 mod components;
@@ -29,24 +32,126 @@ pub(crate) fn load_app_icon() -> Option<dioxus::desktop::tao::window::Icon> {
     dioxus::desktop::tao::window::Icon::from_rgba(img.into_raw(), width, height).ok()
 }
 
-pub(crate) fn center_window(window: &DesktopContext, logical_w: f64, logical_h: f64) {
-    window.set_inner_size(LogicalSize::new(logical_w, logical_h));
-    if let Some(monitor) = window
+/// Compute a monitor-clamped logical size and centered physical outer position for a window.
+/// Leaves breathing room for OS taskbars/docks/panels so windows never spill off-screen on
+/// smaller displays or high-DPI scaling factors.
+fn compute_centered_window_bounds(
+    monitor: &dioxus::desktop::tao::monitor::MonitorHandle,
+    logical_w: f64,
+    logical_h: f64,
+    actual_outer_px: Option<dioxus::desktop::tao::dpi::PhysicalSize<u32>>,
+) -> (
+    LogicalSize<f64>,
+    dioxus::desktop::tao::dpi::PhysicalPosition<i32>,
+) {
+    let raw_scale = monitor.scale_factor();
+    let scale = if raw_scale.is_finite() && raw_scale > 0.0 {
+        raw_scale
+    } else {
+        1.0
+    };
+    let mon_pos = monitor.position();
+    let mon_size = monitor.size();
+    let mon_logical_w = mon_size.width as f64 / scale;
+    let mon_logical_h = mon_size.height as f64 / scale;
+
+    // Reserve space for OS taskbar / dock / top panel when the display is large enough.
+    let max_w = if mon_logical_w > 600.0 {
+        mon_logical_w - 48.0
+    } else {
+        mon_logical_w
+    };
+    let max_h = if mon_logical_h > 480.0 {
+        mon_logical_h - 72.0
+    } else {
+        mon_logical_h
+    };
+
+    let fit_w = logical_w.min(max_w).max(320.0_f64.min(mon_logical_w));
+    let fit_h = logical_h.min(max_h).max(240.0_f64.min(mon_logical_h));
+    let fit_size = LogicalSize::new(fit_w, fit_h);
+
+    let (win_w, win_h) = match actual_outer_px {
+        Some(outer) if outer.width > 0 && outer.height > 0 => (
+            (outer.width as i32).min(mon_size.width as i32),
+            (outer.height as i32).min(mon_size.height as i32),
+        ),
+        _ => (
+            ((fit_w * scale).round() as i32).min(mon_size.width as i32),
+            ((fit_h * scale).round() as i32).min(mon_size.height as i32),
+        ),
+    };
+
+    let max_x = mon_pos.x + (mon_size.width as i32 - win_w).max(0);
+    let max_y = mon_pos.y + (mon_size.height as i32 - win_h).max(0);
+    let x = (mon_pos.x + (mon_size.width as i32 - win_w) / 2).clamp(mon_pos.x, max_x);
+    let y = (mon_pos.y + (mon_size.height as i32 - win_h) / 2).clamp(mon_pos.y, max_y);
+
+    (
+        fit_size,
+        dioxus::desktop::tao::dpi::PhysicalPosition::new(x, y),
+    )
+}
+
+fn target_monitor_for_window(
+    window: &DesktopContext,
+) -> Option<dioxus::desktop::tao::monitor::MonitorHandle> {
+    window
         .current_monitor()
         .or_else(|| window.primary_monitor())
-    {
-        let scale = monitor.scale_factor();
-        let mon_pos = monitor.position();
-        let mon_size = monitor.size();
-        let win_w = (logical_w * scale) as i32;
-        let win_h = (logical_h * scale) as i32;
-        let x = mon_pos.x + (mon_size.width as i32 - win_w) / 2;
-        let y = mon_pos.y + (mon_size.height as i32 - win_h) / 2;
-        window.set_outer_position(dioxus::desktop::tao::dpi::PhysicalPosition::new(
-            x.max(mon_pos.x),
-            y.max(mon_pos.y),
-        ));
+        .or_else(|| window.available_monitors().next())
+}
+
+/// Apply monitor-clamped size and centered initial position onto a `WindowBuilder`,
+/// targeting the same monitor as `parent` so secondary windows open centered from frame 1.
+pub(crate) fn with_centered_window_bounds(
+    wb: WindowBuilder,
+    parent: &DesktopContext,
+    logical_w: f64,
+    logical_h: f64,
+) -> WindowBuilder {
+    if let Some(monitor) = target_monitor_for_window(parent) {
+        let (size, pos) = compute_centered_window_bounds(&monitor, logical_w, logical_h, None);
+        wb.with_inner_size(size).with_position(pos)
+    } else {
+        wb.with_inner_size(LogicalSize::new(logical_w, logical_h))
     }
+}
+
+fn apply_center_window(
+    window: &DesktopContext,
+    logical_w: f64,
+    logical_h: f64,
+    use_actual_outer: bool,
+) {
+    if window.is_maximized() || window.fullscreen().is_some() {
+        return;
+    }
+    if let Some(monitor) = target_monitor_for_window(window) {
+        let actual_outer = if use_actual_outer {
+            let outer = window.outer_size();
+            (outer.width > 0 && outer.height > 0).then_some(outer)
+        } else {
+            None
+        };
+        let (size, pos) =
+            compute_centered_window_bounds(&monitor, logical_w, logical_h, actual_outer);
+        if !use_actual_outer {
+            window.set_inner_size(size);
+        }
+        window.set_outer_position(pos);
+    } else if !use_actual_outer {
+        window.set_inner_size(LogicalSize::new(logical_w, logical_h));
+    }
+}
+
+/// Center immediately and re-apply once after the OS/window manager maps and resizes the window.
+pub(crate) fn schedule_center_window(window: DesktopContext, logical_w: f64, logical_h: f64) {
+    apply_center_window(&window, logical_w, logical_h, false);
+    spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        apply_center_window(&window, logical_w, logical_h, true);
+    });
 }
 
 pub(crate) fn windows_gpu_args(hw_accel: bool) -> &'static str {
@@ -76,6 +181,43 @@ pub(crate) fn trim_process_memory() {
     }
 }
 
+/// Returns true for standard DevTools shortcuts (`F12`, `Ctrl+Shift+I`, or `Cmd+Option+I`) in debug builds.
+pub(crate) fn is_devtools_shortcut(e: &KeyboardEvent) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        let mods = e.modifiers();
+        if e.key() == Key::F12 {
+            return true;
+        }
+        if matches!(e.key(), Key::Character(ref ch) if ch.eq_ignore_ascii_case("i"))
+            && ((mods.ctrl() && mods.shift()) || (mods.meta() && mods.alt()))
+        {
+            return true;
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = e;
+    }
+    false
+}
+
+/// Toggle the WebView inspector / DevTools window in debug builds.
+pub(crate) fn toggle_devtools(window: &DesktopContext) {
+    #[cfg(debug_assertions)]
+    {
+        if window.webview.is_devtools_open() {
+            window.webview.close_devtools();
+        } else {
+            window.webview.open_devtools();
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = window;
+    }
+}
+
 /// Global Dioxus Desktop `Config` builder shared by all windows (main, vault, settings, vault manager).
 /// Pins WebView2 to a single stable `%LOCALAPPDATA%\Orynthia\WebView2` directory so runs never
 /// accumulate random `desktop-*` / `orynthia-*` folders.
@@ -83,9 +225,20 @@ pub(crate) fn desktop_window_config(window: WindowBuilder, hw_accel: bool) -> Co
     let mut cfg = Config::new()
         .with_window(window)
         .with_menu(None)
-        .with_disable_context_menu(true)
+        // dioxus-desktop only calls `webview.with_devtools(true)` (needed by WebKitGTK on Linux)
+        // when `disable_context_menu` is false, so in debug builds we keep it false and suppress
+        // the native context menu via custom head script instead.
+        .with_disable_context_menu(!cfg!(debug_assertions))
         .with_data_directory(state::webview_data_dir())
         .with_windows_browser_args(windows_gpu_args(hw_accel));
+
+    #[cfg(debug_assertions)]
+    {
+        cfg = cfg.with_custom_head(
+            "<script>document.addEventListener('contextmenu',function(e){e.preventDefault();},false);</script>"
+                .to_string(),
+        );
+    }
 
     if let Some(icon) = load_app_icon() {
         cfg = cfg.with_icon(icon);
@@ -103,7 +256,7 @@ fn main() {
     let window = WindowBuilder::new()
         .with_title("Orynthia")
         .with_decorations(false)
-        .with_inner_size(LogicalSize::new(1280.0, 800.0));
+        .with_inner_size(LogicalSize::new(1280.0, 820.0));
 
     let cfg = desktop_window_config(window, hw_accel);
 
@@ -118,10 +271,14 @@ pub fn open_vault_window(vault_path: std::path::PathBuf, hw_accel: bool, window:
         .map(|n| format!("{n} - Orynthia"))
         .unwrap_or_else(|| "Orynthia".to_string());
 
-    let wb = WindowBuilder::new()
-        .with_title(title)
-        .with_decorations(false)
-        .with_inner_size(LogicalSize::new(1280.0, 820.0));
+    let wb = with_centered_window_bounds(
+        WindowBuilder::new()
+            .with_title(title)
+            .with_decorations(false),
+        window,
+        1280.0,
+        820.0,
+    );
 
     let cfg = desktop_window_config(wb, hw_accel);
 
@@ -263,7 +420,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     if !did_center.get() {
         did_center.set(true);
         if !(state.show_welcome_page)() {
-            center_window(&win_center, 1280.0, 820.0);
+            schedule_center_window(win_center, 1280.0, 820.0);
         }
     }
 
@@ -339,6 +496,12 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             },
             onkeydown: move |e: KeyboardEvent| {
+                if is_devtools_shortcut(&e) {
+                    e.prevent_default();
+                    toggle_devtools(&win_for_keys);
+                    return;
+                }
+
                 let ctrl = e.modifiers().ctrl();
                 let shift = e.modifiers().shift();
                 let alt = e.modifiers().alt();
@@ -528,6 +691,10 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 if (state.plugin_canvas)() {
                     commands.insert(2, ("new_canvas", "New canvas", ""));
                 }
+                #[cfg(debug_assertions)]
+                {
+                    commands.push(("devtools", "Toggle Inspect / DevTools", "F12 / Ctrl+Shift+I"));
+                }
                 let filtered: Vec<_> = commands
                     .into_iter()
                     .filter(|(_, label, shortcut)| {
@@ -556,8 +723,15 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 cmd_selected.set(0);
                             }
                         },
+                        DialogOverlay {
+                            dismiss: DismissBehavior {
+                                escape_key: true,
+                                outside_pointer: true,
+                                focus_outside: false,
+                            },
+                        }
                         DialogContent { class: "max-w-md p-0 overflow-hidden",
-                            div { class: "p-3 border-b border-border",
+                            div { class: "flex items-center gap-2 p-3 border-b border-border",
                                 input {
                                     r#type: "text",
                                     placeholder: "Type a command...",
@@ -565,24 +739,35 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                     onmounted: move |evt| async move {
                                         let _ = evt.set_focus(true).await;
                                     },
-                                    class: "w-full h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
+                                    class: "flex-1 min-w-0 h-8 rounded-md border border-border bg-muted/30 px-2.5 text-xs text-foreground outline-none focus:ring-1 focus:ring-primary",
                                     value: "{cmd_query}",
                                     oninput: move |e| {
                                         cmd_query.set(e.value());
                                         cmd_selected.set(0);
+                                        let _ = document::eval(
+                                            "requestAnimationFrame(() => { const el = document.getElementById('cmd-palette-item-0'); if (el) el.scrollIntoView({ block: 'nearest' }); });",
+                                        );
                                     },
                                     onkeydown: move |e: KeyboardEvent| {
                                         match e.key() {
                                             Key::ArrowDown => {
                                                 e.prevent_default();
                                                 if filtered_len > 0 {
-                                                    cmd_selected.set((active_cmd_idx + 1) % filtered_len);
+                                                    let next = (active_cmd_idx + 1) % filtered_len;
+                                                    cmd_selected.set(next);
+                                                    let _ = document::eval(&format!(
+                                                        "requestAnimationFrame(() => {{ const el = document.getElementById('cmd-palette-item-{next}'); if (el) el.scrollIntoView({{ block: 'nearest' }}); }});"
+                                                    ));
                                                 }
                                             }
                                             Key::ArrowUp => {
                                                 e.prevent_default();
                                                 if filtered_len > 0 {
-                                                    cmd_selected.set((active_cmd_idx + filtered_len - 1) % filtered_len);
+                                                    let next = (active_cmd_idx + filtered_len - 1) % filtered_len;
+                                                    cmd_selected.set(next);
+                                                    let _ = document::eval(&format!(
+                                                        "requestAnimationFrame(() => {{ const el = document.getElementById('cmd-palette-item-{next}'); if (el) el.scrollIntoView({{ block: 'nearest' }}); }});"
+                                                    ));
                                                 }
                                             }
                                             Key::Enter => {
@@ -604,6 +789,18 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                         }
                                     },
                                 }
+                                button {
+                                    r#type: "button",
+                                    title: "Close (Esc)",
+                                    "aria-label": "Close command palette",
+                                    class: "h-8 w-8 shrink-0 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                                    onclick: move |_| {
+                                        state.command_palette_open.set(false);
+                                        cmd_query.set(String::new());
+                                        cmd_selected.set(0);
+                                    },
+                                    CloseIcon { size: 15 }
+                                }
                             }
                             div { class: "max-h-72 overflow-y-auto p-1.5 space-y-0.5 text-xs",
                                 if filtered.is_empty() {
@@ -617,6 +814,8 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                             let is_sel = idx == active_cmd_idx;
                                             rsx! {
                                                 button {
+                                                    id: "cmd-palette-item-{idx}",
+                                                    style: "scroll-margin: 6px;",
                                                     r#type: "button",
                                                     class: if is_sel {
                                                         "w-full flex items-center justify-between rounded-md px-3 py-2 text-left bg-accent text-accent-foreground cursor-pointer"
@@ -654,6 +853,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     state.new_note_dialog_open.set(open);
                 },
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
                 DialogContent {
                     div { class: "flex flex-col space-y-1.5",
                         DialogTitle { "New Note" }
@@ -709,6 +915,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         state.pending_delete.set(None);
                     }
                 },
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
                 DialogContent {
                     div { class: "flex flex-col space-y-1.5",
                         DialogTitle { "Confirm Deletion" }
@@ -758,6 +971,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     state.new_canvas_dialog_open.set(open);
                 },
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
                 DialogContent {
                     div { class: "flex flex-col space-y-1.5",
                         DialogTitle { "New Vector Canvas" }
@@ -809,6 +1029,13 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
             Dialog {
                 open: about_open,
                 on_open_change: move |open| state.about_open.set(open),
+                DialogOverlay {
+                    dismiss: DismissBehavior {
+                        escape_key: true,
+                        outside_pointer: true,
+                        focus_outside: false,
+                    },
+                }
                 DialogContent {
                     div { class: "flex flex-col space-y-1.5 text-center sm:text-left",
                         DialogTitle { class: "flex items-center gap-2",
@@ -919,6 +1146,9 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
         }
         "settings" => {
             open_settings_window(&state, win);
+        }
+        "devtools" => {
+            toggle_devtools(win);
         }
         _ => {}
     }

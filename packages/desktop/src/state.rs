@@ -320,15 +320,9 @@ impl WorkspaceState {
         // component's hooks, so it must stay free of side effects — otherwise
         // re-opening the vault (and clearing `active_note_path`) fires whenever
         // anything `App` reads changes: theme toggle, dialogs, sidebar resize.
-        let pending_restore = if let Some(explicit_vault) = initial_vault {
-            Some(explicit_vault)
-        } else if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
-            Some(vault_path)
-        } else {
-            None
-        };
+        let pending_restore = initial_vault.or_else(|| last_vault.filter(|p| p.exists()));
 
-        let state = Self {
+        Self {
             dark_mode: use_signal(|| initial_dark),
             left_sidebar_open: use_signal(|| true),
             left_sidebar_width: use_signal(|| initial_left_w),
@@ -401,9 +395,7 @@ impl WorkspaceState {
             plugin_file_recovery: use_signal(|| init_plug_recovery),
             plugin_quick_switcher: use_signal(|| init_plug_switcher),
             plugin_templates: use_signal(|| init_plug_templates),
-        };
-
-        state
+        }
     }
 
     /// Open the vault captured while building the state. Runs exactly once, on
@@ -1028,6 +1020,7 @@ impl WorkspaceState {
             return;
         };
         let full = info.root_path.join(rel_path);
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let full_str = full.display().to_string();
         #[cfg(target_os = "windows")]
         {
@@ -1679,7 +1672,7 @@ impl WorkspaceState {
     }
 
     /// Expand all ancestor folders of `rel_path` and open the Explorer sidebar.
-    pub fn reveal_in_navigation(&mut self, rel_path: &PathBuf) {
+    pub fn reveal_in_navigation(&mut self, rel_path: &std::path::Path) {
         {
             let mut collapsed = self.collapsed_folders.write();
             let mut cur = rel_path.parent();

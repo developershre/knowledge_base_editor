@@ -139,9 +139,9 @@ pub fn LeftSidebar() -> Element {
                         } else {
                             div {
                                 class: if (drag_ctx.active)().is_some() {
-                                    "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-[2px] select-none"
+                                    "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-2 space-y-[2px] select-none"
                                 } else {
-                                    "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 space-y-[2px]"
+                                    "flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-2 space-y-[2px]"
                                 },
                                 onmousemove: move |e| {
                                     let c = e.client_coordinates();
@@ -495,8 +495,6 @@ pub fn LeftSidebar() -> Element {
         if let Some(dragged) = (drag_ctx.active)() {
             {
                 let (px, py) = (drag_ctx.pos)();
-                let left_px = (px + 12.0).max(8.0);
-                let top_px = (py + 10.0).max(8.0);
                 let label = dragged
                     .file_stem()
                     .or_else(|| dragged.file_name())
@@ -510,12 +508,22 @@ pub fn LeftSidebar() -> Element {
                     ),
                     None => "→ Vault root".to_string(),
                 };
+                let sidebar_pad = 8.0_f64;
+                let max_pill_w = (width - sidebar_pad * 2.0).max(80.0);
+                let est_w = (label.chars().count() as f64 * 7.2
+                    + dest_hint.chars().count() as f64 * 6.5
+                    + 32.0)
+                    .min(max_pill_w);
+                let max_left = (width - est_w - sidebar_pad).max(sidebar_pad);
+                let left_px = (px + 12.0).clamp(sidebar_pad, max_left);
+                let max_w = (width - left_px - sidebar_pad).max(80.0);
+                let top_px = (py + 12.0).max(8.0);
                 rsx! {
                     div {
-                        style: "position: fixed; left: {left_px}px; top: {top_px}px;",
-                        class: "pointer-events-none z-50 max-w-60 flex items-center gap-1.5 rounded-md border border-primary/50 bg-popover/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-lg backdrop-blur whitespace-nowrap",
-                        span { class: "truncate", "{label}" }
-                        span { class: "text-[11px] text-primary truncate", "{dest_hint}" }
+                        style: "position: fixed; left: {left_px}px; top: {top_px}px; max-width: {max_w}px;",
+                        class: "pointer-events-none z-50 flex items-center gap-1.5 rounded-md border border-primary/50 bg-popover/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-lg backdrop-blur whitespace-nowrap overflow-hidden",
+                        span { class: "min-w-0 truncate", "{label}" }
+                        span { class: "min-w-0 text-[11px] text-primary truncate", "{dest_hint}" }
                     }
                 }
             }
