@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
+use dioxus::desktop::{use_window, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::dropdown::{
@@ -14,22 +14,25 @@ use ui::icons::{
 use crate::i18n::{strings, AppLanguage};
 use crate::state::WorkspaceState;
 
-/// Open the standalone frameless "Manage vaults" window without closing the active vault window.
+thread_local! {
+    static VAULT_MANAGER_WINDOW: std::cell::RefCell<Option<DesktopContext>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Open the standalone frameless "Manage vaults" window without closing the active vault window (reusing if already open).
 pub fn open_vault_manager_window(dark_mode: bool, hw_accel: bool, window: &DesktopContext) {
+    let existing = VAULT_MANAGER_WINDOW.with(|slot| slot.borrow().clone());
+    if let Some(win) = existing {
+        win.set_minimized(false);
+        win.set_focus();
+        return;
+    }
     let wb = WindowBuilder::new()
         .with_title("Manage vaults - Orynthia")
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(820.0, 560.0));
 
-    let mut cfg = Config::new()
-        .with_window(wb)
-        .with_menu(None)
-        .with_disable_context_menu(true)
-        .with_windows_browser_args(crate::windows_gpu_args(hw_accel));
-
-    if let Some(icon) = crate::load_app_icon() {
-        cfg = cfg.with_icon(icon);
-    }
+    let cfg = crate::desktop_window_config(wb, hw_accel);
 
     let dom = VirtualDom::new_with_props(
         VaultManagerWindow,
@@ -46,8 +49,17 @@ fn VaultManagerWindow(dark_mode: bool) -> Element {
     let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     if !did_center.get() {
         did_center.set(true);
+        let win_reg = window.clone();
+        VAULT_MANAGER_WINDOW.with(|slot| {
+            *slot.borrow_mut() = Some(win_reg);
+        });
         crate::center_window(&window, 820.0, 560.0);
     }
+    use_drop(move || {
+        VAULT_MANAGER_WINDOW.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    });
     let theme_cls = if dark_mode { "dark " } else { "" };
 
     rsx! {

@@ -8,12 +8,12 @@ use mindvault_core::{
 };
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::icons::{
-    ArrowDiagonalIcon, ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CloseIcon, CopyIcon,
-    CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon, PlusIcon,
+    ArrowDiagonalIcon, ArrowDownIcon, ArrowUpIcon, CloseIcon, CopyIcon,
+    CursorIcon, DiamondIcon, FrameIcon, GridIcon, HandIcon, ImageIcon, OvalIcon,
     RectangleIcon, SlashIcon, TypeIcon,
 };
 
-use crate::state::{ActivePage, WorkspaceState};
+use crate::state::WorkspaceState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CanvasTool {
@@ -554,17 +554,8 @@ pub fn CanvasView() -> Element {
                 class: "relative flex-1 min-w-0 min-h-0 overflow-hidden",
                 style: "background-color: {canvas_bg};",
 
-                // Floating Top-Left Pill (Notes + Title + New Canvas)
+                // Floating Top-Left Pill (Title)
                 div { class: "absolute top-3 left-3 z-20 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 px-2 py-1 shadow-md backdrop-blur text-xs",
-                    button {
-                        r#type: "button",
-                        title: "Back to Notes",
-                        class: "h-7 px-2 rounded-md inline-flex items-center gap-1 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
-                        onclick: move |_| state.active_page.set(ActivePage::Workspace),
-                        ArrowLeftIcon { size: 13 }
-                        "Notes"
-                    }
-                    div { class: "h-4 w-px bg-border/80" }
                     if is_canvas_file {
                         input {
                             r#type: "text",
@@ -592,15 +583,6 @@ pub fn CanvasView() -> Element {
                         span { class: "px-1.5 text-xs font-medium text-foreground truncate max-w-40",
                             "{canvas_title}"
                         }
-                    }
-                    button {
-                        r#type: "button",
-                        title: "New Canvas",
-                        class: "h-7 w-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
-                        onclick: move |_| {
-                            state.create_untitled_canvas();
-                        },
-                        PlusIcon { size: 14 }
                     }
                 }
 
@@ -1576,7 +1558,7 @@ pub fn CanvasView() -> Element {
                                 rsx! {
                                     div {
                                         style: "position: fixed; left: {sx}px; top: {sy}px; transform: translate(8px, 8px);",
-                                        class: "z-50 w-64 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-3 text-xs",
+                                        class: "z-50 w-72 rounded-lg border border-border bg-popover/95 p-3 shadow-2xl backdrop-blur space-y-3 text-xs",
                                         onmousedown: move |e: MouseEvent| e.stop_propagation(),
 
                                         div { class: "flex items-center justify-between pb-1.5 border-b border-border/60",
@@ -1649,12 +1631,12 @@ pub fn CanvasView() -> Element {
                                             }
                                         }
 
-                                        div { class: "grid grid-cols-4 gap-1",
-                                            label { class: "flex items-center gap-1 rounded bg-muted/60 px-1.5 py-1",
-                                                span { class: "text-[10px] text-muted-foreground", "W" }
+                                        div { class: "grid grid-cols-4 gap-1.5",
+                                            label { class: "min-w-0 flex items-center gap-1 rounded bg-muted/60 px-2 py-1",
+                                                span { class: "text-[10px] text-muted-foreground shrink-0", "W" }
                                                 input {
                                                     r#type: "number",
-                                                    class: "w-full bg-transparent text-[11px] outline-none",
+                                                    class: "min-w-0 w-full bg-transparent text-[11px] tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
                                                     value: "{sel.width.round()}",
                                                     oninput: move |e| {
                                                         if let Ok(v) = e.value().parse::<f64>() {
@@ -1666,11 +1648,11 @@ pub fn CanvasView() -> Element {
                                                     },
                                                 }
                                             }
-                                            label { class: "flex items-center gap-1 rounded bg-muted/60 px-1.5 py-1",
-                                                span { class: "text-[10px] text-muted-foreground", "H" }
+                                            label { class: "min-w-0 flex items-center gap-1 rounded bg-muted/60 px-2 py-1",
+                                                span { class: "text-[10px] text-muted-foreground shrink-0", "H" }
                                                 input {
                                                     r#type: "number",
-                                                    class: "w-full bg-transparent text-[11px] outline-none",
+                                                    class: "min-w-0 w-full bg-transparent text-[11px] tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
                                                     value: "{sel.height.round()}",
                                                     oninput: move |e| {
                                                         if let Ok(v) = e.value().parse::<f64>() {
@@ -1682,11 +1664,11 @@ pub fn CanvasView() -> Element {
                                                     },
                                                 }
                                             }
-                                            label { class: "flex items-center gap-1 rounded bg-muted/60 px-1.5 py-1",
-                                                span { class: "text-[10px] text-muted-foreground", "R" }
+                                            label { class: "min-w-0 flex items-center gap-1 rounded bg-muted/60 px-2 py-1",
+                                                span { class: "text-[10px] text-muted-foreground shrink-0", "R" }
                                                 input {
                                                     r#type: "number",
-                                                    class: "w-full bg-transparent text-[11px] outline-none",
+                                                    class: "min-w-0 w-full bg-transparent text-[11px] tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
                                                     value: "{cur_rad.round()}",
                                                     oninput: move |e| {
                                                         if let Ok(v) = e.value().parse::<f64>() {
@@ -1698,11 +1680,11 @@ pub fn CanvasView() -> Element {
                                                     },
                                                 }
                                             }
-                                            label { class: "flex items-center gap-1 rounded bg-muted/60 px-1.5 py-1",
-                                                span { class: "text-[10px] text-muted-foreground", "%" }
+                                            label { class: "min-w-0 flex items-center gap-1 rounded bg-muted/60 px-2 py-1",
+                                                span { class: "text-[10px] text-muted-foreground shrink-0", "%" }
                                                 input {
                                                     r#type: "number",
-                                                    class: "w-full bg-transparent text-[11px] outline-none",
+                                                    class: "min-w-0 w-full bg-transparent text-[11px] tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
                                                     value: "{op_pct}",
                                                     oninput: move |e| {
                                                         if let Ok(v) = e.value().parse::<f64>() {

@@ -68,7 +68,9 @@ pub fn DesktopTitlebar() -> Element {
                                         "Open Canvas Studio"
                                     }
                                     MenubarItem {
-                                        onclick: move |_| state.new_folder_dialog_open.set(true),
+                                        onclick: move |_| {
+                                            state.create_untitled_folder();
+                                        },
                                         "New Folder"
                                         MenubarShortcut { "Ctrl+Shift+N" }
                                     }

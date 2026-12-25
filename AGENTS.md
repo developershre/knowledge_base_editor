@@ -76,6 +76,7 @@ Use the following technologies unless there is a strong technical reason to chan
 - Use Dioxus 0.7 APIs.
 - Use Dioxus Desktop for the initial desktop implementation.
 - Every desktop window (main window and secondary windows such as Settings) must use `.with_decorations(false)`, `.with_menu(None)`, and a custom titlebar with shadcn-based menus and custom Rust SVG window controls; never use native OS titlebars or default menus.
+- Every desktop window must be created via the global `desktop_window_config` helper (`Config::with_data_directory`) pointing to one stable per-app WebView2 directory (`%LOCALAPPDATA%\Orynthia\WebView2` on Windows) so dev and release runs reuse a single profile and never accumulate random `desktop-*` / `orynthia-*` folders.
 - Keep application logic independent of the desktop platform.
 - Use Tailwind CSS for styling.
 - Prefer existing Dioxus capabilities over introducing unnecessary libraries.

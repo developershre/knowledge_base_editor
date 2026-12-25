@@ -30,8 +30,27 @@ pub enum SettingsEvent {
     ShowInlineHint(bool),
     AutoReopenVault(bool),
     HardwareAcceleration(bool),
+    NewNoteFolder(String),
+    AttachmentFolder(String),
+    ConfirmDelete(bool),
+    DailyNotesFolder(String),
+    DailyNotesFormat(String),
+    TemplatesFolder(String),
+    PluginBacklinks(bool),
+    PluginCanvas(bool),
+    PluginCommandPalette(bool),
+    PluginDailyNotes(bool),
+    PluginFileRecovery(bool),
+    PluginQuickSwitcher(bool),
+    PluginTemplates(bool),
     RebuildIndex,
     OptimizeDb,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingDelete {
+    File(PathBuf),
+    Folder(PathBuf),
 }
 
 /// Active top-level page in MindVault.
@@ -133,7 +152,6 @@ pub struct WorkspaceState {
     pub is_dirty: Signal<bool>,
     pub search_query: Signal<String>,
     pub new_note_dialog_open: Signal<bool>,
-    pub new_folder_dialog_open: Signal<bool>,
     pub new_canvas_dialog_open: Signal<bool>,
 
     // Indexed metadata for active document & vault
@@ -163,6 +181,23 @@ pub struct WorkspaceState {
     pub graph_split_open: Signal<bool>,
     pub nav_history: Signal<Vec<PathBuf>>,
     pub nav_index: Signal<Option<usize>>,
+    pub pending_folder_rename: Signal<Option<PathBuf>>,
+
+    // Files & links + Core plugins settings
+    pub new_note_folder: Signal<String>,
+    pub attachment_folder: Signal<String>,
+    pub confirm_delete: Signal<bool>,
+    pub pending_delete: Signal<Option<PendingDelete>>,
+    pub daily_notes_folder: Signal<String>,
+    pub daily_notes_format: Signal<String>,
+    pub templates_folder: Signal<String>,
+    pub plugin_backlinks: Signal<bool>,
+    pub plugin_canvas: Signal<bool>,
+    pub plugin_command_palette: Signal<bool>,
+    pub plugin_daily_notes: Signal<bool>,
+    pub plugin_file_recovery: Signal<bool>,
+    pub plugin_quick_switcher: Signal<bool>,
+    pub plugin_templates: Signal<bool>,
 }
 
 impl WorkspaceState {
@@ -230,6 +265,35 @@ impl WorkspaceState {
         } else {
             None
         };
+
+        let read_str = |key: &str, default: &str| -> String {
+            app_db
+                .as_ref()
+                .and_then(|d| d.get_setting(key).ok().flatten())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| default.to_string())
+        };
+        let read_bool = |key: &str, default: bool| -> bool {
+            app_db
+                .as_ref()
+                .and_then(|d| d.get_setting(key).ok().flatten())
+                .map(|v| v != "false")
+                .unwrap_or(default)
+        };
+
+        let init_new_note_folder = read_str("new_note_folder", "");
+        let init_attachment_folder = read_str("attachment_folder", "Attachments");
+        let init_confirm_delete = read_bool("confirm_delete", false);
+        let init_daily_folder = read_str("daily_notes_folder", "Daily");
+        let init_daily_format = read_str("daily_notes_format", "YYYY-MM-DD");
+        let init_templates_folder = read_str("templates_folder", "Templates");
+        let init_plug_backlinks = read_bool("plugin_backlinks", true);
+        let init_plug_canvas = read_bool("plugin_canvas", true);
+        let init_plug_cmd = read_bool("plugin_command_palette", true);
+        let init_plug_daily = read_bool("plugin_daily_notes", true);
+        let init_plug_recovery = read_bool("plugin_file_recovery", true);
+        let init_plug_switcher = read_bool("plugin_quick_switcher", true);
+        let init_plug_templates = read_bool("plugin_templates", true);
 
         let initial_lang = app_db
             .as_ref()
@@ -301,7 +365,6 @@ impl WorkspaceState {
             is_dirty: use_signal(|| false),
             search_query: use_signal(String::new),
             new_note_dialog_open: use_signal(|| false),
-            new_folder_dialog_open: use_signal(|| false),
             new_canvas_dialog_open: use_signal(|| false),
             backlinks: use_signal(Vec::new),
             outgoing_links: use_signal(Vec::new),
@@ -323,6 +386,21 @@ impl WorkspaceState {
             graph_split_open: use_signal(|| false),
             nav_history: use_signal(Vec::new),
             nav_index: use_signal(|| None),
+            pending_folder_rename: use_signal(|| None),
+            new_note_folder: use_signal(|| init_new_note_folder),
+            attachment_folder: use_signal(|| init_attachment_folder),
+            confirm_delete: use_signal(|| init_confirm_delete),
+            pending_delete: use_signal(|| None),
+            daily_notes_folder: use_signal(|| init_daily_folder),
+            daily_notes_format: use_signal(|| init_daily_format),
+            templates_folder: use_signal(|| init_templates_folder),
+            plugin_backlinks: use_signal(|| init_plug_backlinks),
+            plugin_canvas: use_signal(|| init_plug_canvas),
+            plugin_command_palette: use_signal(|| init_plug_cmd),
+            plugin_daily_notes: use_signal(|| init_plug_daily),
+            plugin_file_recovery: use_signal(|| init_plug_recovery),
+            plugin_quick_switcher: use_signal(|| init_plug_switcher),
+            plugin_templates: use_signal(|| init_plug_templates),
         };
 
         state
@@ -862,6 +940,132 @@ impl WorkspaceState {
         }
     }
 
+    /// Open a document in a brand-new tab without replacing the current tab.
+    pub fn open_in_new_tab(&mut self, rel_path: PathBuf) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        if !info.root_path.join(&rel_path).is_file() {
+            return;
+        }
+        let mut tabs = (self.open_tabs)();
+        if let Some(existing) = tabs
+            .iter()
+            .position(|t| matches!(t, TabItem::Document { rel_path: p, .. } if p == &rel_path))
+        {
+            self.select_tab(existing);
+            return;
+        }
+        let title = rel_path
+            .file_stem()
+            .or_else(|| rel_path.file_name())
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled")
+            .to_string();
+        tabs.push(TabItem::Document {
+            title,
+            rel_path: rel_path.clone(),
+        });
+        let new_idx = tabs.len() - 1;
+        self.open_tabs.set(tabs);
+        self.active_tab_index.set(new_idx);
+        self.push_nav_history(&rel_path);
+        self.open_note_in_current_tab(rel_path);
+        self.normalize_tabs();
+    }
+
+    /// Duplicate an existing document on disk (`Name 1.ext`, `Name 2.ext`, ...) and open the copy.
+    pub fn duplicate_document(&mut self, rel_path: PathBuf) -> bool {
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let src_full = info.root_path.join(&rel_path);
+        if !src_full.is_file() {
+            return false;
+        }
+        let stem = rel_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled");
+        let ext = rel_path.extension().and_then(|s| s.to_str()).unwrap_or("");
+        let parent = rel_path.parent().map(PathBuf::from).unwrap_or_default();
+
+        let mut counter = 1usize;
+        let dest_rel = loop {
+            let candidate_name = if ext.is_empty() {
+                format!("{stem} {counter}")
+            } else {
+                format!("{stem} {counter}.{ext}")
+            };
+            let cand = if parent.as_os_str().is_empty() {
+                PathBuf::from(&candidate_name)
+            } else {
+                parent.join(&candidate_name)
+            };
+            if !info.root_path.join(&cand).exists() {
+                break cand;
+            }
+            counter += 1;
+        };
+
+        let dest_full = info.root_path.join(&dest_rel);
+        if let Err(err) = std::fs::copy(&src_full, &dest_full) {
+            self.notify(format!("Could not copy file: {err}"));
+            return false;
+        }
+        if let Some(database) = (self.db)() {
+            let _ = database.rebuild_index(&info.root_path);
+            self.vault_stats.set(database.stats().unwrap_or_default());
+        }
+        self.refresh_tree();
+        self.open_note(dest_rel);
+        true
+    }
+
+    /// Reveal a file or folder in the OS file manager (Windows Explorer / Finder / xdg-open).
+    pub fn show_in_system_explorer(&self, rel_path: &std::path::Path) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        let full = info.root_path.join(rel_path);
+        let full_str = full.display().to_string();
+        #[cfg(target_os = "windows")]
+        {
+            if full.is_dir() {
+                let _ = std::process::Command::new("explorer").arg(&full_str).spawn();
+            } else {
+                let _ = std::process::Command::new("explorer")
+                    .args(["/select,", &full_str])
+                    .spawn();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open")
+            .args(["-R", &full_str])
+            .spawn();
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let dir = if full.is_dir() { full } else { full.parent().map(|p| p.to_path_buf()).unwrap_or(full) };
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+    }
+
+    /// Open a file using the OS default application.
+    pub fn open_in_default_app(&self, rel_path: &std::path::Path) {
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        let full_str = info.root_path.join(rel_path).display().to_string();
+        #[cfg(target_os = "windows")]
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &full_str])
+            .spawn();
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg(&full_str).spawn();
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        let _ = std::process::Command::new("xdg-open").arg(&full_str).spawn();
+    }
+
     /// Open any supported document (Markdown, YAML, TXT, PDF) in the active tab or reuse existing tab.
     pub fn open_note(&mut self, rel_path: PathBuf) {
         self.open_note_with_history(rel_path, true);
@@ -1200,9 +1404,64 @@ impl WorkspaceState {
         }
     }
 
-    /// Immediately create an untitled Markdown note (`Untitled.md`, `Untitled 1.md`, ...) and open it.
+    /// Immediately create an untitled Markdown note (`Untitled.md`, `Untitled 1.md`, ...) in the configured default folder and open it.
     pub fn create_untitled_note(&mut self) -> bool {
-        self.create_untitled_note_in(None)
+        let dir_str = (self.new_note_folder)().trim().to_string();
+        let dir = if dir_str.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(dir_str))
+        };
+        self.create_untitled_note_in(dir)
+    }
+
+    /// Open or create today's Daily Note using the configured folder and date format (`YYYY-MM-DD`).
+    pub fn open_today_daily_note(&mut self) -> bool {
+        if !(self.plugin_daily_notes)() {
+            self.notify("Daily notes plugin is disabled in Settings");
+            return false;
+        }
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let (year, month, day) = current_utc_ymd();
+        let fmt = (self.daily_notes_format)();
+        let formatted = fmt
+            .replace("YYYY", &format!("{year:04}"))
+            .replace("MM", &format!("{month:02}"))
+            .replace("DD", &format!("{day:02}"));
+        let title = if formatted.trim().is_empty() {
+            format!("{year:04}-{month:02}-{day:02}")
+        } else {
+            formatted
+        };
+        let folder = (self.daily_notes_folder)().trim().to_string();
+        let rel_path = if folder.is_empty() {
+            PathBuf::from(format!("{title}.md"))
+        } else {
+            PathBuf::from(&folder).join(format!("{title}.md"))
+        };
+        let full_path = info.root_path.join(&rel_path);
+        if !full_path.exists() {
+            if let Some(parent) = full_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let initial = format!("# {title}\n\n");
+            if let Err(err) = std::fs::write(&full_path, initial) {
+                self.notify(format!("Could not create daily note: {err}"));
+                return false;
+            }
+            if let Some(database) = (self.db)() {
+                let _ = database.rebuild_index(&info.root_path);
+                self.vault_stats.set(database.stats().unwrap_or_default());
+            }
+            self.refresh_tree();
+        }
+        self.open_note(rel_path);
+        true
     }
 
     /// Immediately create an untitled Markdown note inside an optional relative folder.
@@ -1560,8 +1819,16 @@ impl WorkspaceState {
         }
     }
 
-    /// Delete a document from disk, close any matching tabs, refresh tree, and update SQLite.
+    /// Delete a document from disk (prompting first if `confirm_delete` is enabled).
     pub fn delete_document(&mut self, rel_path: PathBuf) {
+        if (self.confirm_delete)() {
+            self.pending_delete.set(Some(PendingDelete::File(rel_path)));
+            return;
+        }
+        self.delete_document_now(rel_path);
+    }
+
+    pub fn delete_document_now(&mut self, rel_path: PathBuf) {
         let Some(info) = (self.vault)() else {
             return;
         };
@@ -1599,8 +1866,16 @@ impl WorkspaceState {
         self.notify(format!("Deleted {}", rel_path.display()));
     }
 
-    /// Delete a folder and its contents from disk, close affected tabs, and refresh tree.
+    /// Delete a folder and its contents from disk (prompting first if `confirm_delete` is enabled).
     pub fn delete_folder(&mut self, rel_path: PathBuf) {
+        if (self.confirm_delete)() {
+            self.pending_delete.set(Some(PendingDelete::Folder(rel_path)));
+            return;
+        }
+        self.delete_folder_now(rel_path);
+    }
+
+    pub fn delete_folder_now(&mut self, rel_path: PathBuf) {
         let Some(info) = (self.vault)() else {
             return;
         };
@@ -1699,18 +1974,37 @@ impl WorkspaceState {
         }
     }
 
-    /// Create a new folder in the current vault.
-    pub fn create_new_folder(&mut self, name: String) -> bool {
+    /// Immediately create an untitled folder on disk (optionally inside `parent`) and open inline rename.
+    pub fn create_untitled_folder(&mut self) -> bool {
+        self.create_untitled_folder_in(None)
+    }
+
+    pub fn create_untitled_folder_in(&mut self, parent: Option<PathBuf>) -> bool {
         if !self.ensure_workspace() {
             return false;
         }
         let Some(info) = (self.vault)() else {
             return false;
         };
-        match VaultManager::create_folder(&info.root_path, None, &name) {
+        let base_dir = match &parent {
+            Some(p) if !p.as_os_str().is_empty() => info.root_path.join(p),
+            _ => info.root_path.clone(),
+        };
+        let mut candidate = "Untitled folder".to_string();
+        let mut counter = 1usize;
+        while base_dir.join(&candidate).exists() {
+            candidate = format!("Untitled folder {counter}");
+            counter += 1;
+        }
+        match VaultManager::create_folder(&info.root_path, parent.as_deref(), &candidate) {
             Ok(rel_path) => {
+                if let Some(p) = parent {
+                    self.collapsed_folders.write().remove(&p);
+                }
+                self.left_sidebar_open.set(true);
+                self.left_panel.set(LeftPanel::Explorer);
+                self.pending_folder_rename.set(Some(rel_path));
                 self.refresh_tree();
-                self.notify(format!("Created folder {}", rel_path.display()));
                 true
             }
             Err(err) => {
@@ -1718,6 +2012,128 @@ impl WorkspaceState {
                 false
             }
         }
+    }
+
+    /// Rename a folder on disk and update any open note/tab paths inside it.
+    pub fn rename_folder(&mut self, old_rel: PathBuf, new_name: String) -> bool {
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let clean: String = new_name
+            .trim()
+            .chars()
+            .filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+            .collect();
+        if clean.is_empty() {
+            return false;
+        }
+        let new_rel = match old_rel.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p.join(&clean),
+            _ => PathBuf::from(&clean),
+        };
+        if new_rel == old_rel {
+            return true;
+        }
+        let old_full = info.root_path.join(&old_rel);
+        let new_full = info.root_path.join(&new_rel);
+        if new_full.exists() {
+            self.notify(format!("Folder already exists: {clean}"));
+            return false;
+        }
+        if let Err(err) = std::fs::rename(&old_full, &new_full) {
+            self.notify(format!("Could not rename folder: {err}"));
+            return false;
+        }
+
+        if let Some(active) = (self.active_note_path)() {
+            if let Ok(rest) = active.strip_prefix(&old_rel) {
+                self.active_note_path.set(Some(new_rel.join(rest)));
+            }
+        }
+        let mut tabs = (self.open_tabs)();
+        for tab in &mut tabs {
+            if let TabItem::Document { rel_path, .. } = tab {
+                if let Ok(rest) = rel_path.strip_prefix(&old_rel) {
+                    *rel_path = new_rel.join(rest);
+                }
+            }
+        }
+        self.open_tabs.set(tabs);
+
+        let mut collapsed = (self.collapsed_folders)();
+        if collapsed.remove(&old_rel) {
+            collapsed.insert(new_rel);
+        }
+        self.collapsed_folders.set(collapsed);
+
+        if let Some(database) = (self.db)() {
+            let _ = database.rebuild_index(&info.root_path);
+            self.vault_stats.set(database.stats().unwrap_or_default());
+        }
+        self.refresh_tree();
+        self.refresh_active_metadata();
+        true
+    }
+
+    /// Move a note or canvas file into `target_folder` (or vault root if `None`) via drag-and-drop.
+    pub fn move_document_to_folder(
+        &mut self,
+        source_rel: PathBuf,
+        target_folder: Option<PathBuf>,
+    ) -> bool {
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let Some(file_name) = source_rel.file_name().map(|s| s.to_os_string()) else {
+            return false;
+        };
+        let dest_rel = match &target_folder {
+            Some(folder) if !folder.as_os_str().is_empty() => folder.join(&file_name),
+            _ => PathBuf::from(&file_name),
+        };
+        if dest_rel == source_rel {
+            return false;
+        }
+        let old_full = info.root_path.join(&source_rel);
+        let new_full = info.root_path.join(&dest_rel);
+        if !old_full.is_file() {
+            return false;
+        }
+        if new_full.exists() {
+            self.notify(format!("{} already exists in target folder", dest_rel.display()));
+            return false;
+        }
+        if let Some(parent) = new_full.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(err) = std::fs::rename(&old_full, &new_full) {
+            self.notify(format!("Move failed: {err}"));
+            return false;
+        }
+
+        if let Some(folder) = target_folder {
+            self.collapsed_folders.write().remove(&folder);
+        }
+        if (self.active_note_path)().as_ref() == Some(&source_rel) {
+            self.active_note_path.set(Some(dest_rel.clone()));
+        }
+        let mut tabs = (self.open_tabs)();
+        for tab in &mut tabs {
+            if let TabItem::Document { rel_path, .. } = tab {
+                if *rel_path == source_rel {
+                    *rel_path = dest_rel.clone();
+                }
+            }
+        }
+        self.open_tabs.set(tabs);
+
+        if let Some(database) = (self.db)() {
+            let _ = database.rebuild_index(&info.root_path);
+            self.vault_stats.set(database.stats().unwrap_or_default());
+        }
+        self.refresh_tree();
+        self.refresh_active_metadata();
+        true
     }
 }
 
@@ -1733,6 +2149,13 @@ fn installed_app_data_dir() -> PathBuf {
         return PathBuf::from(home).join(".local").join("share").join("orynthia");
     }
     PathBuf::from("data")
+}
+
+/// Single reusable WebView2 data directory (`%LOCALAPPDATA%\Orynthia\WebView2`) so launches and secondary windows don't create extra folders in LocalAppData.
+pub fn webview_data_dir() -> PathBuf {
+    let dir = installed_app_data_dir().join("WebView2");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
 }
 
 pub fn open_app_settings_db() -> Option<VaultDatabase> {

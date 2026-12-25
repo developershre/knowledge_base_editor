@@ -76,6 +76,24 @@ pub(crate) fn trim_process_memory() {
     }
 }
 
+/// Global Dioxus Desktop `Config` builder shared by all windows (main, vault, settings, vault manager).
+/// Pins WebView2 to a single stable `%LOCALAPPDATA%\Orynthia\WebView2` directory so runs never
+/// accumulate random `desktop-*` / `orynthia-*` folders.
+pub(crate) fn desktop_window_config(window: WindowBuilder, hw_accel: bool) -> Config {
+    let mut cfg = Config::new()
+        .with_window(window)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_data_directory(state::webview_data_dir())
+        .with_windows_browser_args(windows_gpu_args(hw_accel));
+
+    if let Some(icon) = load_app_icon() {
+        cfg = cfg.with_icon(icon);
+    }
+
+    cfg
+}
+
 fn main() {
     let hw_accel = open_app_settings_db()
         .and_then(|db| db.get_setting("hardware_acceleration").ok().flatten())
@@ -87,15 +105,7 @@ fn main() {
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(1280.0, 800.0));
 
-    let mut cfg = Config::new()
-        .with_window(window)
-        .with_menu(None)
-        .with_disable_context_menu(true)
-        .with_windows_browser_args(windows_gpu_args(hw_accel));
-
-    if let Some(icon) = load_app_icon() {
-        cfg = cfg.with_icon(icon);
-    }
+    let cfg = desktop_window_config(window, hw_accel);
 
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
@@ -113,15 +123,7 @@ pub fn open_vault_window(vault_path: std::path::PathBuf, hw_accel: bool, window:
         .with_decorations(false)
         .with_inner_size(LogicalSize::new(1280.0, 820.0));
 
-    let mut cfg = Config::new()
-        .with_window(wb)
-        .with_menu(None)
-        .with_disable_context_menu(true)
-        .with_windows_browser_args(windows_gpu_args(hw_accel));
-
-    if let Some(icon) = load_app_icon() {
-        cfg = cfg.with_icon(icon);
-    }
+    let cfg = desktop_window_config(wb, hw_accel);
 
     let dom = VirtualDom::new_with_props(
         WorkspaceApp,
@@ -255,12 +257,10 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let dark = (state.dark_mode)();
     let about_open = (state.about_open)();
     let new_note_open = (state.new_note_dialog_open)();
-    let new_folder_open = (state.new_folder_dialog_open)();
     let new_canvas_open = (state.new_canvas_dialog_open)();
     let command_palette_open = (state.command_palette_open)();
 
     let mut note_title_input = use_signal(String::new);
-    let mut folder_name_input = use_signal(String::new);
     let mut canvas_title_input = use_signal(String::new);
     let mut cmd_query = use_signal(String::new);
 
@@ -327,6 +327,42 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
             onkeydown: move |e: KeyboardEvent| {
                 let ctrl = e.modifiers().ctrl();
                 let shift = e.modifiers().shift();
+                let alt = e.modifiers().alt();
+
+                if e.key() == Key::Escape {
+                    if (state.command_palette_open)() {
+                        e.prevent_default();
+                        state.command_palette_open.set(false);
+                        return;
+                    }
+                    if (state.find_in_note_open)() {
+                        e.prevent_default();
+                        state.find_in_note_open.set(false);
+                        return;
+                    }
+                    if (state.about_open)() {
+                        e.prevent_default();
+                        state.about_open.set(false);
+                        return;
+                    }
+                }
+
+                if alt && !ctrl {
+                    match e.key() {
+                        Key::ArrowLeft => {
+                            e.prevent_default();
+                            state.go_back();
+                            return;
+                        }
+                        Key::ArrowRight => {
+                            e.prevent_default();
+                            state.go_forward();
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+
                 if !ctrl {
                     return;
                 }
@@ -337,11 +373,15 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") && shift => {
                         e.prevent_default();
-                        state.new_folder_dialog_open.set(true);
+                        state.create_untitled_folder();
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") => {
                         e.prevent_default();
                         state.create_untitled_note();
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("t") => {
+                        e.prevent_default();
+                        state.new_tab();
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("o") => {
                         e.prevent_default();
@@ -378,7 +418,20 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
                         e.prevent_default();
-                        state.active_page.set(state::ActivePage::Graph);
+                        if (state.active_page)() == state::ActivePage::Graph {
+                            state.active_page.set(state::ActivePage::Workspace);
+                        } else if (state.active_page)() == state::ActivePage::Workspace
+                            && (state.active_note_path)().is_some()
+                        {
+                            let next = !(state.graph_split_open)();
+                            state.graph_split_open.set(next);
+                        } else {
+                            state.active_page.set(state::ActivePage::Graph);
+                        }
+                    }
+                    Key::Character(ref ch) if (ch == "\\" || ch == "|") && shift => {
+                        e.prevent_default();
+                        state.right_sidebar_open.set(!(state.right_sidebar_open)());
                     }
                     Key::Character(ref ch) if ch == "\\" => {
                         e.prevent_default();
@@ -397,6 +450,15 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     Key::Character(ref ch) if ch == "," => {
                         e.prevent_default();
                         open_settings_window(&state, &win_for_keys);
+                    }
+                    Key::Character(ref ch)
+                        if ch.len() == 1 && ch.as_bytes()[0].is_ascii_digit() =>
+                    {
+                        let digit = (ch.as_bytes()[0] - b'0') as usize;
+                        if (1..=9).contains(&digit) {
+                            e.prevent_default();
+                            state.select_tab(digit - 1);
+                        }
                     }
                     _ => {}
                 }
@@ -444,13 +506,16 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                 ("new_note", "New note", "Ctrl + N"),
                                 ("new_canvas", "New canvas", ""),
                                 ("new_folder", "New folder", "Ctrl + Shift + N"),
+                                ("new_tab", "New tab", "Ctrl + T"),
                                 ("save", "Save active note", "Ctrl + S"),
+                                ("go_back", "Navigate back", "Alt + Left"),
+                                ("go_forward", "Navigate forward", "Alt + Right"),
                                 ("toggle_mode", "Toggle Reading / Source mode", "Ctrl + E"),
                                 ("find_note", "Find in current note", "Ctrl + F"),
                                 ("search_vault", "Search vault", "Ctrl + Shift + F"),
                                 ("graph", "Open Knowledge Graph", "Ctrl + G"),
                                 ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
-                                ("toggle_right", "Toggle Right Sidebar", ""),
+                                ("toggle_right", "Toggle Right Sidebar", "Ctrl + Shift + \\"),
                                 ("toggle_theme", "Toggle Dark / Light theme", ""),
                                 ("manage_vaults", "Manage vaults...", ""),
                                 ("settings", "Open Settings", "Ctrl + ,"),
@@ -473,8 +538,11 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                                     match id {
                                                         "new_note" => { state.create_untitled_note(); }
                                                         "new_canvas" => { state.create_untitled_canvas(); }
-                                                        "new_folder" => { state.new_folder_dialog_open.set(true); }
+                                                        "new_folder" => { state.create_untitled_folder(); }
+                                                        "new_tab" => { state.new_tab(); }
                                                         "save" => { state.save_active_note(); }
+                                                        "go_back" => { state.go_back(); }
+                                                        "go_forward" => { state.go_forward(); }
                                                         "toggle_mode" => {
                                                             state.commit_block_edit();
                                                             let next = if (state.editor_mode)() == EditorMode::Source {
@@ -493,7 +561,16 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                                                             state.left_sidebar_open.set(true);
                                                             state.left_panel.set(LeftPanel::Search);
                                                         }
-                                                        "graph" => { state.active_page.set(state::ActivePage::Graph); }
+                                                        "graph" => {
+                                                            if (state.active_page)() == state::ActivePage::Workspace
+                                                                && (state.active_note_path)().is_some()
+                                                            {
+                                                                let next = !(state.graph_split_open)();
+                                                                state.graph_split_open.set(next);
+                                                            } else {
+                                                                state.active_page.set(state::ActivePage::Graph);
+                                                            }
+                                                        }
                                                         "toggle_left" => { state.left_sidebar_open.set(!(state.left_sidebar_open)()); }
                                                         "toggle_right" => { state.right_sidebar_open.set(!(state.right_sidebar_open)()); }
                                                         "toggle_theme" => { state.set_dark_mode(!(state.dark_mode)()); }
@@ -578,61 +655,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 }
             }
 
-            // New Folder Dialog
-            Dialog {
-                open: new_folder_open,
-                on_open_change: move |open: bool| {
-                    if !open {
-                        folder_name_input.set(String::new());
-                    }
-                    state.new_folder_dialog_open.set(open);
-                },
-                DialogContent {
-                    div { class: "flex flex-col space-y-1.5",
-                        DialogTitle { "New Folder" }
-                        DialogDescription {
-                            "Enter a name for the new folder in your vault."
-                        }
-                    }
-                    div { class: "space-y-2 py-2",
-                        Label { "Folder Name" }
-                        Input {
-                            value: folder_name_input(),
-                            placeholder: "e.g. Notes",
-                            on_value_change: move |val| folder_name_input.set(val),
-                            onkeydown: move |e: KeyboardEvent| {
-                                if e.key() == Key::Enter {
-                                    let name = folder_name_input();
-                                    if state.create_new_folder(name) {
-                                        folder_name_input.set(String::new());
-                                        state.new_folder_dialog_open.set(false);
-                                    }
-                                }
-                            },
-                        }
-                    }
-                    div { class: "flex justify-end gap-2 mt-2",
-                        Button {
-                            variant: ButtonVariant::Secondary,
-                            onclick: move |_| {
-                                folder_name_input.set(String::new());
-                                state.new_folder_dialog_open.set(false);
-                            },
-                            "Cancel"
-                        }
-                        Button {
-                            onclick: move |_| {
-                                let name = folder_name_input();
-                                if state.create_new_folder(name) {
-                                    folder_name_input.set(String::new());
-                                    state.new_folder_dialog_open.set(false);
-                                }
-                            },
-                            "Create Folder"
-                        }
-                    }
-                }
-            }
+            // New Canvas Modal (replaced by instant inline folder creation for folders)
 
             // New Canvas Dialog
             Dialog {

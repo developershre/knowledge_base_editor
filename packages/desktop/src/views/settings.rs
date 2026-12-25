@@ -1,4 +1,4 @@
-use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
+use dioxus::desktop::{use_window, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use mindvault_core::VaultInfo;
 use mindvault_storage::{VaultDatabase, VaultStats};
@@ -21,8 +21,9 @@ use ui::components::ui::menubar::{
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
 use ui::components::ui::switch::Switch;
 use ui::icons::{
-    CheckIcon, ChevronDownIcon, CommandIcon, FilePlusIcon, FolderOpenIcon, InfoIcon, NetworkIcon,
-    PanelLeftIcon, SettingsIcon, SunIcon,
+    CheckIcon, ChevronDownIcon, CommandIcon, CopyIcon, FilePlusIcon, FolderOpenIcon, GridIcon,
+    InfoIcon, LinkIcon, NetworkIcon, PanelLeftIcon, RestoreIcon, SearchIcon, SettingsIcon, SunIcon,
+    TagIcon,
 };
 
 use crate::components::titlebar::WindowCaptionControls;
@@ -35,22 +36,42 @@ enum SettingsSection {
     Appearance,
     Interface,
     Editor,
-    Performance,
     FilesAndLinks,
     Hotkeys,
+    Performance,
+    CorePlugins,
     About,
+    // Core plugins
+    PluginBacklinks,
+    PluginCanvas,
+    PluginCommandPalette,
+    PluginDailyNotes,
+    PluginFileRecovery,
+    PluginQuickSwitcher,
+    PluginTemplates,
 }
 
 impl SettingsSection {
-    const ALL: [Self; 8] = [
+    const OPTIONS: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Interface,
         Self::Editor,
-        Self::Performance,
         Self::FilesAndLinks,
         Self::Hotkeys,
+        Self::Performance,
+        Self::CorePlugins,
         Self::About,
+    ];
+
+    const CORE_PLUGINS: [Self; 7] = [
+        Self::PluginBacklinks,
+        Self::PluginCanvas,
+        Self::PluginCommandPalette,
+        Self::PluginDailyNotes,
+        Self::PluginFileRecovery,
+        Self::PluginQuickSwitcher,
+        Self::PluginTemplates,
     ];
 
     const fn label(self) -> &'static str {
@@ -59,10 +80,18 @@ impl SettingsSection {
             Self::Appearance => "Appearance",
             Self::Interface => "Interface",
             Self::Editor => "Editor",
-            Self::Performance => "Performance",
             Self::FilesAndLinks => "Files and links",
             Self::Hotkeys => "Hotkeys",
+            Self::Performance => "Performance",
+            Self::CorePlugins => "Core plugins",
             Self::About => "About",
+            Self::PluginBacklinks => "Backlinks",
+            Self::PluginCanvas => "Canvas",
+            Self::PluginCommandPalette => "Command palette",
+            Self::PluginDailyNotes => "Daily notes",
+            Self::PluginFileRecovery => "File recovery",
+            Self::PluginQuickSwitcher => "Quick switcher",
+            Self::PluginTemplates => "Templates",
         }
     }
 }
@@ -104,8 +133,19 @@ impl PartialEq for SettingsWindowProps {
     }
 }
 
-/// Open the Obsidian-style Settings window as a separate native desktop window.
+thread_local! {
+    static SETTINGS_WINDOW: std::cell::RefCell<Option<DesktopContext>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Open the Obsidian-style Settings window as a separate native desktop window (reusing if already open).
 pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
+    let existing = SETTINGS_WINDOW.with(|slot| slot.borrow().clone());
+    if let Some(win) = existing {
+        win.set_minimized(false);
+        win.set_focus();
+        return;
+    }
     let Some(tx) = (state.settings_tx)() else {
         return;
     };
@@ -133,21 +173,14 @@ pub fn open_settings_window(state: &WorkspaceState, window: &DesktopContext) {
         tx,
     };
 
-    let mut cfg = Config::new()
-        .with_window(
-            WindowBuilder::new()
-                .with_title(vault_title)
-                .with_decorations(false)
-                .with_inner_size(LogicalSize::new(920.0, 680.0))
-                .with_min_inner_size(LogicalSize::new(680.0, 480.0)),
-        )
-        .with_menu(None)
-        .with_disable_context_menu(true)
-        .with_windows_browser_args(crate::windows_gpu_args((state.hardware_acceleration)()));
-
-    if let Some(icon) = crate::load_app_icon() {
-        cfg = cfg.with_icon(icon);
-    }
+    let cfg = crate::desktop_window_config(
+        WindowBuilder::new()
+            .with_title(vault_title)
+            .with_decorations(false)
+            .with_inner_size(LogicalSize::new(920.0, 680.0))
+            .with_min_inner_size(LogicalSize::new(680.0, 480.0)),
+        (state.hardware_acceleration)(),
+    );
 
     window.new_window(VirtualDom::new_with_props(SettingsWindow, props), cfg);
 }
@@ -170,13 +203,55 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     let mut language = use_signal(|| props.initial_language);
     let mut gpu_renderer = use_signal(|| "Detecting GPU...".to_string());
     let mut status_note = use_signal(|| None::<String>);
+    let mut hotkey_query = use_signal(String::new);
+
+    let read_str = |key: &str, default: &str| -> String {
+        props
+            .app_db
+            .as_ref()
+            .and_then(|d| d.get_setting(key).ok().flatten())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let read_bool = |key: &str, default: bool| -> bool {
+        props
+            .app_db
+            .as_ref()
+            .and_then(|d| d.get_setting(key).ok().flatten())
+            .map(|v| v != "false")
+            .unwrap_or(default)
+    };
+
+    let mut new_note_folder = use_signal(|| read_str("new_note_folder", ""));
+    let mut attachment_folder = use_signal(|| read_str("attachment_folder", "Attachments"));
+    let mut confirm_delete = use_signal(|| read_bool("confirm_delete", false));
+    let mut daily_folder = use_signal(|| read_str("daily_notes_folder", "Daily"));
+    let mut daily_format = use_signal(|| read_str("daily_notes_format", "YYYY-MM-DD"));
+    let mut templates_folder = use_signal(|| read_str("templates_folder", "Templates"));
+
+    let mut plug_backlinks = use_signal(|| read_bool("plugin_backlinks", true));
+    let mut plug_canvas = use_signal(|| read_bool("plugin_canvas", true));
+    let mut plug_cmd = use_signal(|| read_bool("plugin_command_palette", true));
+    let mut plug_daily = use_signal(|| read_bool("plugin_daily_notes", true));
+    let mut plug_recovery = use_signal(|| read_bool("plugin_file_recovery", true));
+    let mut plug_switcher = use_signal(|| read_bool("plugin_quick_switcher", true));
+    let mut plug_templates = use_signal(|| read_bool("plugin_templates", true));
 
     let win_center = use_window();
     let did_center = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
     if !did_center.get() {
         did_center.set(true);
+        let win_reg = win_center.clone();
+        SETTINGS_WINDOW.with(|slot| {
+            *slot.borrow_mut() = Some(win_reg);
+        });
         crate::center_window(&win_center, 920.0, 680.0);
     }
+    use_drop(move || {
+        SETTINGS_WINDOW.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    });
 
     use_effect(move || {
         let mut eval = document::eval(
@@ -197,7 +272,11 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
     });
 
     let query = search().to_lowercase();
-    let filtered_sections: Vec<SettingsSection> = SettingsSection::ALL
+    let filtered_options: Vec<SettingsSection> = SettingsSection::OPTIONS
+        .into_iter()
+        .filter(|s| query.is_empty() || s.label().to_lowercase().contains(&query))
+        .collect();
+    let filtered_plugins: Vec<SettingsSection> = SettingsSection::CORE_PLUGINS
         .into_iter()
         .filter(|s| query.is_empty() || s.label().to_lowercase().contains(&query))
         .collect();
@@ -339,23 +418,49 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                         orientation: ScrollAreaOrientation::Vertical,
                         class: "flex-1 min-h-0",
                         ScrollAreaViewport { class: "h-full w-full overflow-y-auto overflow-x-hidden p-2 space-y-1",
-                            div { class: "px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
-                                "Options"
+                            if !filtered_options.is_empty() {
+                                div { class: "px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                    "Options"
+                                }
+                                for item in filtered_options {
+                                    {
+                                        let is_active = section() == item;
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: if is_active {
+                                                    "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sidebar-accent text-sidebar-accent-foreground"
+                                                } else {
+                                                    "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-sidebar-foreground/85 hover:bg-sidebar-accent/60"
+                                                },
+                                                onclick: move |_| section.set(item),
+                                                {section_icon(item)}
+                                                span { "{item.label()}" }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            for item in filtered_sections {
-                                {
-                                    let is_active = section() == item;
-                                    rsx! {
-                                        button {
-                                            r#type: "button",
-                                            class: if is_active {
-                                                "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sidebar-accent text-sidebar-accent-foreground"
-                                            } else {
-                                                "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-sidebar-foreground/85 hover:bg-sidebar-accent/60"
-                                            },
-                                            onclick: move |_| section.set(item),
-                                            {section_icon(item)}
-                                            span { "{item.label()}" }
+
+                            if !filtered_plugins.is_empty() {
+                                div { class: "px-2.5 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                    "Core plugins"
+                                }
+                                for item in filtered_plugins {
+                                    {
+                                        let is_active = section() == item;
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: if is_active {
+                                                    "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sidebar-accent text-sidebar-accent-foreground"
+                                                } else {
+                                                    "w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs text-sidebar-foreground/85 hover:bg-sidebar-accent/60"
+                                                },
+                                                onclick: move |_| section.set(item),
+                                                {section_icon(item)}
+                                                span { "{item.label()}" }
+                                            }
                                         }
                                     }
                                 }
@@ -761,22 +866,445 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
 
                                             div { class: "px-4 py-3 flex items-center justify-between gap-4",
                                                 div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Default location for new notes" }
+                                                    div { class: "text-xs text-muted-foreground", "Leave empty for vault root, or enter a folder (e.g. Notes)." }
+                                                }
+                                                Input {
+                                                    value: new_note_folder(),
+                                                    placeholder: "Vault root",
+                                                    class: "h-8 w-44 text-xs",
+                                                    on_value_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |v: String| {
+                                                            new_note_folder.set(v.clone());
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("new_note_folder", &v);
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Default attachment folder" }
+                                                    div { class: "text-xs text-muted-foreground", "Folder for images, PDFs, and media files." }
+                                                }
+                                                Input {
+                                                    value: attachment_folder(),
+                                                    placeholder: "Attachments",
+                                                    class: "h-8 w-44 text-xs",
+                                                    on_value_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |v: String| {
+                                                            attachment_folder.set(v.clone());
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("attachment_folder", &v);
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Confirm file deletion" }
+                                                    div { class: "text-xs text-muted-foreground", "Prompt before permanently deleting notes or folders." }
+                                                }
+                                                Switch {
+                                                    checked: confirm_delete(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |next| {
+                                                            confirm_delete.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("confirm_delete", if next { "true" } else { "false" });
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
                                                     div { class: "text-sm font-medium", "Supported Formats" }
                                                     div { class: "text-xs text-muted-foreground",
-                                                        "Markdown (.md), YAML (.yaml/.yml), Text (.txt), and PDF (.pdf) preview."
+                                                        "Markdown (.md), Canvas (.canvas), YAML (.yaml/.yml), TXT, PDF, and Media."
+                                                    }
+                                                }
+                                                Badge { variant: BadgeVariant::Outline, "Local-first" }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::Hotkeys => {
+                                        let hq = hotkey_query().trim().to_ascii_lowercase();
+                                        let hotkeys: Vec<(&'static str, &'static str)> = vec![
+                                            ("New note", "Ctrl + N"),
+                                            ("New folder (inline in sidebar)", "Ctrl + Shift + N"),
+                                            ("New tab", "Ctrl + T"),
+                                            ("Switch to tab 1–9", "Ctrl + 1..9"),
+                                            ("Next tab", "Ctrl + Tab"),
+                                            ("Previous tab", "Ctrl + Shift + Tab"),
+                                            ("Close current tab", "Ctrl + W"),
+                                            ("Save active note", "Ctrl + S"),
+                                            ("Navigate back", "Alt + Left"),
+                                            ("Navigate forward", "Alt + Right"),
+                                            ("Search vault / Quick switcher", "Ctrl + O"),
+                                            ("Global search", "Ctrl + Shift + F"),
+                                            ("Find in current note", "Ctrl + F"),
+                                            ("Command palette", "Ctrl + P"),
+                                            ("Toggle Reading / Source mode", "Ctrl + E"),
+                                            ("Toggle Knowledge Graph", "Ctrl + G"),
+                                            ("Toggle Left Sidebar", "Ctrl + \\"),
+                                            ("Toggle Right Sidebar", "Ctrl + Shift + \\"),
+                                            ("Open Settings window", "Ctrl + ,"),
+                                            ("Commit inline block edit", "Ctrl + Enter"),
+                                            ("Close overlay / modal", "Esc"),
+                                        ];
+                                        let filtered_hk: Vec<_> = hotkeys
+                                            .into_iter()
+                                            .filter(|(label, keys)| {
+                                                hq.is_empty()
+                                                    || label.to_ascii_lowercase().contains(&hq)
+                                                    || keys.to_ascii_lowercase().contains(&hq)
+                                            })
+                                            .collect();
+                                        rsx! {
+                                            div { class: "space-y-3",
+                                                Input {
+                                                    value: hotkey_query(),
+                                                    placeholder: "Filter hotkeys...",
+                                                    class: "h-8 text-xs",
+                                                    on_value_change: move |v| hotkey_query.set(v),
+                                                }
+                                                div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70 text-xs",
+                                                    for (label, keys) in filtered_hk {
+                                                        HotkeyRow { label, keys }
                                                     }
                                                 }
                                             }
                                         }
                                     },
-                                    SettingsSection::Hotkeys => rsx! {
-                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70 text-xs",
-                                            HotkeyRow { label: "New Note", keys: "Ctrl + N" }
-                                            HotkeyRow { label: "New Folder", keys: "Ctrl + Shift + N" }
-                                            HotkeyRow { label: "Save Document", keys: "Ctrl + S" }
-                                            HotkeyRow { label: "Search Vault / Quick Switcher", keys: "Ctrl + O" }
-                                            HotkeyRow { label: "Open Settings Window", keys: "Ctrl + ," }
-                                            HotkeyRow { label: "Commit Inline Block Edit", keys: "Ctrl + Enter" }
+                                    SettingsSection::CorePlugins => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            CorePluginToggleRow {
+                                                name: "Backlinks",
+                                                desc: "Show incoming and outgoing note links in the right sidebar.",
+                                                enabled: plug_backlinks(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_backlinks.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_backlinks", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginBacklinks),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "Canvas",
+                                                desc: "Infinite vector whiteboard for shapes, text cards, images, and connectors.",
+                                                enabled: plug_canvas(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_canvas.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_canvas", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginCanvas),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "Command palette",
+                                                desc: "Quick keyboard access to app actions via Ctrl + P.",
+                                                enabled: plug_cmd(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_cmd.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_command_palette", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginCommandPalette),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "Daily notes",
+                                                desc: "Configure folder and date format for daily journal notes.",
+                                                enabled: plug_daily(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_daily.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_daily_notes", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginDailyNotes),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "File recovery",
+                                                desc: "Automatic debounced autosave and local vault index recovery.",
+                                                enabled: plug_recovery(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_recovery.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_file_recovery", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginFileRecovery),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "Quick switcher",
+                                                desc: "Fast vault-wide note and tag lookup.",
+                                                enabled: plug_switcher(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_switcher.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_quick_switcher", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginQuickSwitcher),
+                                            }
+                                            CorePluginToggleRow {
+                                                name: "Templates",
+                                                desc: "Store reusable Markdown note templates in a dedicated vault folder.",
+                                                enabled: plug_templates(),
+                                                on_toggle: {
+                                                    let db_p = props.app_db.clone();
+                                                    move |next| {
+                                                        plug_templates.set(next);
+                                                        if let Some(ref db) = db_p {
+                                                            let _ = db.set_setting("plugin_templates", if next { "true" } else { "false" });
+                                                        }
+                                                    }
+                                                },
+                                                on_open: move |_| section.set(SettingsSection::PluginTemplates),
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginBacklinks => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Backlinks" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Track incoming [[WikiLinks]] and display them in the right sidebar."
+                                                    }
+                                                }
+                                                Switch {
+                                                    checked: plug_backlinks(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |next| {
+                                                            plug_backlinks.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_backlinks", if next { "true" } else { "false" });
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Indexed Links in Vault" }
+                                                    div { class: "text-xs text-muted-foreground", "Total resolved relationships in .oryntia/index.json" }
+                                                }
+                                                Badge { variant: BadgeVariant::Secondary, "{props.stats.links_count} links" }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginCanvas => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Canvas" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Create and edit .canvas files with shapes, connectors, and images."
+                                                    }
+                                                }
+                                                Switch {
+                                                    checked: plug_canvas(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |next| {
+                                                            plug_canvas.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_canvas", if next { "true" } else { "false" });
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Canvas Engine" }
+                                                    div { class: "text-xs text-muted-foreground", "Native Rust vector geometry with Bezier routing & viewport culling." }
+                                                }
+                                                Badge { variant: BadgeVariant::Outline, "Built-in" }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginCommandPalette => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Enable Command Palette" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Open the searchable command launcher anytime with Ctrl + P."
+                                                    }
+                                                }
+                                                Switch {
+                                                    checked: plug_cmd(),
+                                                    on_checked_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |next| {
+                                                            plug_cmd.set(next);
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("plugin_command_palette", if next { "true" } else { "false" });
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginDailyNotes => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "New file location" }
+                                                    div { class: "text-xs text-muted-foreground", "Folder inside vault for daily notes." }
+                                                }
+                                                Input {
+                                                    value: daily_folder(),
+                                                    placeholder: "Daily",
+                                                    class: "h-8 w-44 text-xs",
+                                                    on_value_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |v: String| {
+                                                            daily_folder.set(v.clone());
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("daily_notes_folder", &v);
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Date format" }
+                                                    div { class: "text-xs text-muted-foreground", "Filename pattern for daily notes." }
+                                                }
+                                                Input {
+                                                    value: daily_format(),
+                                                    placeholder: "YYYY-MM-DD",
+                                                    class: "h-8 w-44 text-xs font-mono",
+                                                    on_value_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |v: String| {
+                                                            daily_format.set(v.clone());
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("daily_notes_format", &v);
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginFileRecovery => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Debounced Autosave" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Changes are written to Markdown files automatically and indexed into .oryntia/index.json."
+                                                    }
+                                                }
+                                                Badge { variant: BadgeVariant::Secondary, "Active" }
+                                            }
+                                            if props.vault.is_some() {
+                                                div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                    div { class: "space-y-0.5",
+                                                        div { class: "text-sm font-medium", "Rebuild Vault Index" }
+                                                        div { class: "text-xs text-muted-foreground", "Rescan all Markdown files without modifying content." }
+                                                    }
+                                                    Button {
+                                                        variant: ButtonVariant::Outline,
+                                                        size: ButtonSize::Sm,
+                                                        onclick: {
+                                                            let tx_r = props.tx.clone();
+                                                            move |_| {
+                                                                let _ = tx_r.send(SettingsEvent::RebuildIndex);
+                                                                status_note.set(Some("Vault index rebuilt.".to_string()));
+                                                            }
+                                                        },
+                                                        "Rebuild now"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginQuickSwitcher => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Search Result Limit" }
+                                                    div { class: "text-xs text-muted-foreground",
+                                                        "Maximum results returned by Ctrl + O / Ctrl + Shift + F."
+                                                    }
+                                                }
+                                                div { class: "flex items-center gap-1.5",
+                                                    for lim in [25usize, 50, 100, 200] {
+                                                        Button {
+                                                            variant: if search_limit() == lim { ButtonVariant::Primary } else { ButtonVariant::Outline },
+                                                            size: ButtonSize::Sm,
+                                                            class: "h-7 px-2 text-xs",
+                                                            onclick: {
+                                                                let tx_lim = props.tx.clone();
+                                                                move |_| {
+                                                                    search_limit.set(lim);
+                                                                    let _ = tx_lim.send(SettingsEvent::SearchLimit(lim));
+                                                                }
+                                                            },
+                                                            "{lim}"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    SettingsSection::PluginTemplates => rsx! {
+                                        div { class: "rounded-lg border border-border/80 bg-card/40 divide-y divide-border/70",
+                                            div { class: "px-4 py-3 flex items-center justify-between gap-4",
+                                                div { class: "space-y-0.5",
+                                                    div { class: "text-sm font-medium", "Template folder location" }
+                                                    div { class: "text-xs text-muted-foreground", "Files in this folder can be reused as note templates." }
+                                                }
+                                                Input {
+                                                    value: templates_folder(),
+                                                    placeholder: "Templates",
+                                                    class: "h-8 w-44 text-xs",
+                                                    on_value_change: {
+                                                        let db_p = props.app_db.clone();
+                                                        move |v: String| {
+                                                            templates_folder.set(v.clone());
+                                                            if let Some(ref db) = db_p {
+                                                                let _ = db.set_setting("templates_folder", &v);
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
                                         }
                                     },
                                     SettingsSection::About => rsx! {
@@ -852,15 +1380,56 @@ fn HotkeyRow(label: &'static str, keys: &'static str) -> Element {
     }
 }
 
+#[component]
+fn CorePluginToggleRow(
+    name: &'static str,
+    desc: &'static str,
+    enabled: bool,
+    on_toggle: EventHandler<bool>,
+    on_open: EventHandler<MouseEvent>,
+) -> Element {
+    rsx! {
+        div { class: "px-4 py-3 flex items-center justify-between gap-4",
+            div { class: "space-y-0.5 min-w-0",
+                div { class: "text-sm font-medium text-foreground", "{name}" }
+                div { class: "text-xs text-muted-foreground", "{desc}" }
+            }
+            div { class: "flex items-center gap-2.5 shrink-0",
+                if enabled {
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Sm,
+                        class: "h-7 px-2 text-xs text-muted-foreground",
+                        onclick: move |e| on_open.call(e),
+                        SettingsIcon { size: 14 }
+                    }
+                }
+                Switch {
+                    checked: enabled,
+                    on_checked_change: move |v| on_toggle.call(v),
+                }
+            }
+        }
+    }
+}
+
 fn section_icon(section: SettingsSection) -> Element {
     match section {
-        SettingsSection::General => rsx! { SettingsIcon { size: 16 } },
-        SettingsSection::Appearance => rsx! { SunIcon { size: 16 } },
-        SettingsSection::Interface => rsx! { PanelLeftIcon { size: 16 } },
-        SettingsSection::Editor => rsx! { FilePlusIcon { size: 16 } },
-        SettingsSection::Performance => rsx! { NetworkIcon { size: 16 } },
-        SettingsSection::FilesAndLinks => rsx! { FolderOpenIcon { size: 16 } },
-        SettingsSection::Hotkeys => rsx! { CommandIcon { size: 16 } },
-        SettingsSection::About => rsx! { InfoIcon { size: 16 } },
+        SettingsSection::General => rsx! { SettingsIcon { size: 15 } },
+        SettingsSection::Appearance => rsx! { SunIcon { size: 15 } },
+        SettingsSection::Interface => rsx! { PanelLeftIcon { size: 15 } },
+        SettingsSection::Editor => rsx! { FilePlusIcon { size: 15 } },
+        SettingsSection::Performance => rsx! { NetworkIcon { size: 15 } },
+        SettingsSection::FilesAndLinks => rsx! { FolderOpenIcon { size: 15 } },
+        SettingsSection::Hotkeys => rsx! { CommandIcon { size: 15 } },
+        SettingsSection::CorePlugins => rsx! { TagIcon { size: 15 } },
+        SettingsSection::About => rsx! { InfoIcon { size: 15 } },
+        SettingsSection::PluginBacklinks => rsx! { LinkIcon { size: 15 } },
+        SettingsSection::PluginCanvas => rsx! { GridIcon { size: 15 } },
+        SettingsSection::PluginCommandPalette => rsx! { CommandIcon { size: 15 } },
+        SettingsSection::PluginDailyNotes => rsx! { FilePlusIcon { size: 15 } },
+        SettingsSection::PluginFileRecovery => rsx! { RestoreIcon { size: 15 } },
+        SettingsSection::PluginQuickSwitcher => rsx! { SearchIcon { size: 15 } },
+        SettingsSection::PluginTemplates => rsx! { CopyIcon { size: 15 } },
     }
 }

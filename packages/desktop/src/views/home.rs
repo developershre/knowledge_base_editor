@@ -495,15 +495,6 @@ pub fn Home() -> Element {
                                             }
                                             Kbd { class: "text-[10px]", "Ctrl + O" }
                                         }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
-                                            onclick: move |_| state.active_page.set(ActivePage::Graph),
-                                            span { class: "flex items-center gap-2.5",
-                                                NetworkIcon { size: 16, class: "text-muted-foreground" }
-                                                "Knowledge graph"
-                                            }
-                                        }
                                     }
                                 }
                             }
