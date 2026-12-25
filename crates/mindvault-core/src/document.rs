@@ -143,14 +143,11 @@ pub fn display_rel_path(path: &std::path::Path) -> String {
         .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
 
     let shown = if is_markdown {
-        path.file_stem()
-            .map(std::path::PathBuf::from)
-            .map(|stem| {
-                path.parent()
-                    .map(|p| p.join(&stem))
-                    .unwrap_or(stem)
-            })
-            .unwrap_or_else(|| path.to_path_buf())
+        match (path.parent(), path.file_stem()) {
+            (Some(parent), Some(stem)) => parent.join(stem),
+            (None, Some(stem)) => std::path::PathBuf::from(stem),
+            _ => path.to_path_buf(),
+        }
     } else {
         path.to_path_buf()
     };
@@ -757,5 +754,47 @@ mod tests {
         assert!(
             matches!(&blocks[1].kind, BlockKind::YamlSection { entries } if entries[0].items == vec!["rust", "dioxus"])
         );
+    }
+
+    #[test]
+    fn displays_markdown_paths_without_extension() {
+        use std::path::Path;
+        assert_eq!(display_rel_path(Path::new("Rust.md")), "Rust");
+        assert_eq!(display_rel_path(Path::new("Notes/Rust.md")), "Notes/Rust");
+        assert_eq!(display_rel_path(Path::new("Notes/RUST.MD")), "Notes/RUST");
+        assert_eq!(display_rel_path(Path::new("spec.yaml")), "spec.yaml");
+        assert_eq!(display_rel_path(Path::new("manual.pdf")), "manual.pdf");
+        assert_eq!(display_rel_path(Path::new("Rust")), "Rust");
+    }
+
+    #[test]
+    fn parses_inline_lines_for_live_preview() {
+        let spans = parse_inline_line("Hello **world** and [[Memory]]").unwrap();
+        assert_eq!(
+            spans,
+            vec![
+                InlineSpan::Text("Hello ".into()),
+                InlineSpan::Bold("world".into()),
+                InlineSpan::Text(" and ".into()),
+                InlineSpan::WikiLink("Memory".into()),
+            ]
+        );
+
+        assert_eq!(parse_inline_line("").unwrap(), Vec::<InlineSpan>::new());
+        assert_eq!(
+            parse_inline_line("`code` *em*").unwrap(),
+            vec![
+                InlineSpan::Code("code".into()),
+                InlineSpan::Text(" ".into()),
+                InlineSpan::Italic("em".into()),
+            ]
+        );
+
+        // Block-level constructs are not inline-renderable: the caller shows
+        // their raw source instead.
+        assert!(parse_inline_line("- item").is_none());
+        assert!(parse_inline_line("# Heading").is_none());
+        assert!(parse_inline_line("> quote").is_none());
+        assert!(parse_inline_line("```rust").is_none());
     }
 }
