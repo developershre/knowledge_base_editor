@@ -88,9 +88,8 @@ impl VaultDatabase {
             let rel_str = normalize_rel_path(rel_path);
             seen_paths.insert(rel_str.clone());
 
-            // Never run heavy PDF text extraction during bulk vault indexing;
-            // PDFs are extracted lazily only when the user opens them.
-            let content = if *kind == DocumentKind::Pdf {
+            // Never run heavy PDF text extraction or read binary media bytes during bulk vault indexing.
+            let content = if kind.is_binary() {
                 name.clone()
             } else {
                 let full_path = vault_root.join(rel_path);
@@ -402,22 +401,28 @@ fn collect_yaml_list_or_csv(
 
 fn collect_wikilinks_from_spans(spans: &[InlineSpan], out: &mut Vec<(String, Option<String>)>) {
     for span in spans {
-        if let InlineSpan::WikiLink(raw) = span {
-            let target_part = raw.split('|').next().unwrap_or(raw).trim();
-            let (note_part, heading) = match target_part.split_once('#') {
-                Some((n, h)) => (n.trim().to_string(), Some(h.trim().to_string())),
-                None => (target_part.to_string(), None),
-            };
-            if !note_part.is_empty() {
-                out.push((raw.clone(), heading));
-            }
+        let raw = match span {
+            InlineSpan::WikiLink(r) | InlineSpan::Embed(r) => r,
+            _ => continue,
+        };
+        let target_part = raw.split('|').next().unwrap_or(raw).trim();
+        let (note_part, heading) = match target_part.split_once('#') {
+            Some((n, h)) => (n.trim().to_string(), Some(h.trim().to_string())),
+            None => (target_part.to_string(), None),
+        };
+        if !note_part.is_empty() {
+            out.push((raw.clone(), heading));
         }
     }
 }
 
 fn collect_inline_tags(spans: &[InlineSpan], out: &mut Vec<String>) {
     for span in spans {
-        if let InlineSpan::Text(t) = span {
+        if let InlineSpan::Tag(tag) = span {
+            if !tag.is_empty() {
+                out.push(tag.clone());
+            }
+        } else if let InlineSpan::Text(t) = span {
             for word in t.split_whitespace() {
                 if let Some(rest) = word.strip_prefix('#') {
                     let tag: String = rest

@@ -22,6 +22,7 @@ use crate::views::open_settings_window;
 pub fn LeftSidebar() -> Element {
     let mut state = use_context::<WorkspaceState>();
     let window = use_window();
+    let win_manage = window.clone();
     let mut vault_menu_open = use_signal(|| false);
     let active = (state.left_panel)();
     let vault = (state.vault)();
@@ -293,50 +294,33 @@ pub fn LeftSidebar() -> Element {
                 }
 
                 if vault_menu_open() {
-                    div { class: "absolute bottom-10 left-2 w-60 rounded-lg border border-border bg-popover p-1.5 shadow-2xl z-40 space-y-1 text-sm",
-                        div { class: "px-2 py-1 text-xs font-medium uppercase tracking-wider text-muted-foreground",
-                            "Added Folders"
-                        }
-                        if known_vaults.is_empty() {
-                            div { class: "px-2 py-1.5 text-xs text-muted-foreground",
-                                "No folders added yet."
-                            }
-                        } else {
-                            div { class: "max-h-48 overflow-y-auto space-y-0.5",
+                    div { class: "absolute bottom-11 left-2 w-52 rounded-lg border border-border bg-popover p-1 shadow-xl z-40 text-xs",
+                        if !known_vaults.is_empty() {
+                            div { class: "max-h-48 overflow-y-auto space-y-0.5 pb-1 border-b border-border/60 mb-1",
                                 for entry in known_vaults {
                                     {
                                         let is_cur = vault.as_ref().is_some_and(|v| v.root_path == entry.root_path);
                                         let open_p = entry.root_path.clone();
-                                        let rem_p = entry.root_path.clone();
                                         let path_tip = entry.root_path.display().to_string();
+                                        let win_open_v = window.clone();
                                         rsx! {
-                                            div {
+                                            button {
+                                                r#type: "button",
                                                 title: "{path_tip}",
-                                                class: if is_cur {
-                                                    "group flex items-center justify-between gap-1 rounded-md px-2.5 py-2 bg-accent text-accent-foreground font-medium"
-                                                } else {
-                                                    "group flex items-center justify-between gap-1 rounded-md px-2.5 py-2 hover:bg-accent/60 text-foreground/90"
+                                                class: "w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 text-foreground/90 cursor-pointer",
+                                                onclick: move |_| {
+                                                    vault_menu_open.set(false);
+                                                    if !is_cur {
+                                                        crate::open_vault_window(
+                                                            open_p.clone(),
+                                                            (state.hardware_acceleration)(),
+                                                            &win_open_v,
+                                                        );
+                                                    }
                                                 },
-                                                button {
-                                                    r#type: "button",
-                                                    class: "flex-1 flex items-center gap-1.5 min-w-0 text-left",
-                                                    onclick: move |_| {
-                                                        vault_menu_open.set(false);
-                                                        state.open_vault_path(open_p.clone());
-                                                    },
-                                                    span { class: "w-4 shrink-0 flex items-center",
-                                                        if is_cur { CheckIcon { size: 14, class: "text-primary" } }
-                                                    }
-                                                    span { class: "truncate", "{entry.name}" }
-                                                }
-                                                if !is_cur {
-                                                    button {
-                                                        r#type: "button",
-                                                        title: "Remove from list",
-                                                        class: "opacity-0 group-hover:opacity-100 h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0",
-                                                        onclick: move |_| state.remove_known_vault(rem_p.clone()),
-                                                        CloseIcon { size: 14 }
-                                                    }
+                                                span { class: "truncate", "{entry.name}" }
+                                                if is_cur {
+                                                    CheckIcon { size: 14, class: "text-foreground/80 shrink-0" }
                                                 }
                                             }
                                         }
@@ -344,28 +328,20 @@ pub fn LeftSidebar() -> Element {
                                 }
                             }
                         }
-                        div { class: "pt-1 border-t border-border/60 space-y-0.5",
+                        div {
                             button {
                                 r#type: "button",
-                                class: "w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-accent/60 text-foreground",
+                                class: "w-full flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 text-foreground/90 cursor-pointer",
                                 onclick: move |_| {
                                     vault_menu_open.set(false);
-                                    let dir = WorkspaceState::default_workspace_dir();
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    state.open_vault_path(dir);
+                                    crate::views::open_vault_manager_window(
+                                        (state.dark_mode)(),
+                                        (state.hardware_acceleration)(),
+                                        &win_manage,
+                                    );
                                 },
-                                FolderOpenIcon { size: 14, class: "text-muted-foreground" }
-                                "App Vault (data/vault)"
-                            }
-                            button {
-                                r#type: "button",
-                                class: "w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-accent/60 text-primary font-medium",
-                                onclick: move |_| {
-                                    vault_menu_open.set(false);
-                                    state.open_vault_dialog();
-                                },
-                                FolderOpenIcon { size: 14 }
-                                "Add Folder..."
+                                FolderOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                "Manage vaults..."
                             }
                         }
                     }

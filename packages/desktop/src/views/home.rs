@@ -9,7 +9,8 @@ use ui::components::ui::context_menu::{
 };
 use ui::components::ui::kbd::Kbd;
 use ui::icons::{
-    ArrowLeftIcon, ArrowRightIcon, FilePlusIcon, FolderOpenIcon, NetworkIcon, SaveIcon, SearchIcon,
+    ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CodeIcon, ColumnsIcon, FilePlusIcon,
+    FolderOpenIcon, NetworkIcon, SaveIcon, SearchIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
@@ -114,16 +115,8 @@ pub fn Home() -> Element {
                                             tracked_title_path.set(None);
                                         },
                                     }
-                                    Badge { variant: BadgeVariant::Outline, class: "text-[10px] px-1.5 py-0",
-                                        "{doc_kind.badge_label()}"
-                                    }
                                 } else {
                                     span { class: "text-foreground/90 font-medium truncate", "New tab" }
-                                }
-                                if dirty {
-                                    Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0",
-                                        "Unsaved"
-                                    }
                                 }
                             }
 
@@ -133,39 +126,46 @@ pub fn Home() -> Element {
                                         Button {
                                             variant: if dirty { ButtonVariant::Primary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-7 px-2.5 text-xs gap-1.5 mr-1",
+                                            class: "h-7 w-7 p-0",
+                                            title: "Save (Ctrl+S)",
+                                            aria_label: "Save",
                                             onclick: move |_| state.save_active_note(),
-                                            SaveIcon { size: 14 }
-                                            "Save"
+                                            SaveIcon { size: 15 }
                                         }
                                     }
                                     Button {
                                         variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                         size: ButtonSize::Sm,
-                                        class: "h-7 px-2.5 text-xs",
+                                        class: "h-7 w-7 p-0",
+                                        title: "Reading / Live Preview",
+                                        aria_label: "Preview",
                                         onclick: move |_| state.editor_mode.set(EditorMode::Hybrid),
-                                        "Preview"
+                                        BookOpenIcon { size: 15 }
                                     }
                                     if editable {
                                         Button {
                                             variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-7 px-2.5 text-xs",
+                                            class: "h-7 w-7 p-0",
+                                            title: "Split view",
+                                            aria_label: "Split",
                                             onclick: move |_| {
                                                 state.commit_block_edit();
                                                 state.editor_mode.set(EditorMode::Split);
                                             },
-                                            "Split"
+                                            ColumnsIcon { size: 15 }
                                         }
                                         Button {
                                             variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                             size: ButtonSize::Sm,
-                                            class: "h-7 px-2.5 text-xs",
+                                            class: "h-7 w-7 p-0",
+                                            title: "Source mode",
+                                            aria_label: "Source",
                                             onclick: move |_| {
                                                 state.commit_block_edit();
                                                 state.editor_mode.set(EditorMode::Source);
                                             },
-                                            "Source"
+                                            CodeIcon { size: 15 }
                                         }
                                     }
                                 }

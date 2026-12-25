@@ -328,8 +328,18 @@ impl VaultManager {
                     editable: false,
                 })
             }
+            DocumentKind::Image | DocumentKind::Audio | DocumentKind::Video => {
+                Ok(DocumentContent {
+                    kind,
+                    text: String::new(),
+                    editable: false,
+                })
+            }
             DocumentKind::Markdown
             | DocumentKind::Yaml
+            | DocumentKind::Json
+            | DocumentKind::Csv
+            | DocumentKind::Code
             | DocumentKind::Text
             | DocumentKind::Canvas => {
                 let bytes = fs::read(&full_path)?;

@@ -1153,3 +1153,91 @@ pub fn ArrowDiagonalIcon(
         }
     }
 }
+
+/// Reading / preview mode icon (open book).
+#[component]
+pub fn BookOpenIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" }
+            path { d: "M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" }
+        }
+    }
+}
+
+/// Split editor view icon (two vertical panes).
+#[component]
+pub fn ColumnsIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            rect { x: "3", y: "4", width: "18", height: "16", rx: "2" }
+            path { d: "M12 4v16" }
+        }
+    }
+}
+
+/// Source code mode icon (< />).
+#[component]
+pub fn CodeIcon(#[props(default = 16)] size: u32, #[props(default)] class: String) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "1.75",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            path { d: "m16 18 6-6-6-6" }
+            path { d: "m8 6-6 6 6 6" }
+        }
+    }
+}
+
+/// Vertical three-dots menu icon.
+#[component]
+pub fn MoreVerticalIcon(
+    #[props(default = 16)] size: u32,
+    #[props(default)] class: String,
+) -> Element {
+    rsx! {
+        svg {
+            xmlns: "http://www.w3.org/2000/svg",
+            width: "{size}",
+            height: "{size}",
+            view_box: "0 0 24 24",
+            fill: "none",
+            stroke: "currentColor",
+            stroke_width: "2",
+            stroke_linecap: "round",
+            stroke_linejoin: "round",
+            class: "shrink-0 {class}",
+            circle { cx: "12", cy: "5", r: "1" }
+            circle { cx: "12", cy: "12", r: "1" }
+            circle { cx: "12", cy: "19", r: "1" }
+        }
+    }
+}

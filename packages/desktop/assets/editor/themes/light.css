@@ -1,0 +1,19 @@
+.cm-editor-host[data-theme="light"] {
+  --cm-bg: #ffffff;
+  --cm-fg: #1f2937;
+  --cm-cursor: #6d28d9;
+  --cm-selection: rgba(109, 40, 217, 0.16);
+  --cm-active-line: rgba(0, 0, 0, 0.035);
+  --cm-gutter-bg: #f9fafb;
+  --cm-gutter-fg: #9ca3af;
+  --cm-border: rgba(0, 0, 0, 0.08);
+  --cm-heading: #111827;
+  --cm-strong: #030712;
+  --cm-em: #374151;
+  --cm-code-bg: rgba(0, 0, 0, 0.06);
+  --cm-code-fg: #6d28d9;
+  --cm-link: #7c3aed;
+  --cm-quote: #6b7280;
+  --cm-accent: #7c3aed;
+  --cm-meta: #9ca3af;
+}

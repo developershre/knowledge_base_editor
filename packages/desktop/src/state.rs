@@ -153,6 +153,10 @@ pub struct WorkspaceState {
 
 impl WorkspaceState {
     pub fn new() -> Self {
+        Self::new_with_vault(None)
+    }
+
+    pub fn new_with_vault(initial_vault: Option<PathBuf>) -> Self {
         let app_db = open_app_settings_db();
         let initial_dark = app_db
             .as_ref()
@@ -219,11 +223,12 @@ impl WorkspaceState {
             .unwrap_or_default();
 
         let has_last_vault = last_vault.as_ref().is_some_and(|p| p.exists());
-        let onboarding_done = app_db
-            .as_ref()
-            .and_then(|d| d.get_setting("onboarding_completed").ok().flatten())
-            .map(|v| v == "true")
-            .unwrap_or(false)
+        let onboarding_done = initial_vault.is_some()
+            || app_db
+                .as_ref()
+                .and_then(|d| d.get_setting("onboarding_completed").ok().flatten())
+                .map(|v| v == "true")
+                .unwrap_or(false)
             || has_last_vault;
 
         // Captured here, but only *executed* by `restore_session` on the first
@@ -231,7 +236,9 @@ impl WorkspaceState {
         // component's hooks, so it must stay free of side effects — otherwise
         // re-opening the vault (and clearing `active_note_path`) fires whenever
         // anything `App` reads changes: theme toggle, dialogs, sidebar resize.
-        let pending_restore = if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
+        let pending_restore = if let Some(explicit_vault) = initial_vault {
+            Some(explicit_vault)
+        } else if let Some(vault_path) = last_vault.filter(|p| p.exists()) {
             Some(vault_path)
         } else if onboarding_done {
             Some(Self::default_workspace_dir())
@@ -760,14 +767,14 @@ impl WorkspaceState {
         if (self.is_dirty)() {
             self.save_active_note();
         }
-        if DocumentKind::from_path(&rel_path) == Some(DocumentKind::Pdf) {
+        if let Some(kind) = DocumentKind::from_path(&rel_path).filter(|k| k.is_binary()) {
             let label = rel_path.display().to_string();
             if let Some(database) = (self.db)() {
                 let _ = database.record_recent_note(&rel_path);
             }
             self.active_note_path.set(Some(rel_path));
             self.active_note_content.set(String::new());
-            self.active_doc_kind.set(DocumentKind::Pdf);
+            self.active_doc_kind.set(kind);
             self.active_doc_editable.set(false);
             self.editing_block_id.set(None);
             self.is_dirty.set(false);
@@ -835,6 +842,97 @@ impl WorkspaceState {
     /// Discard the current inline block edit and return to preview mode.
     pub fn cancel_block_edit(&mut self) {
         self.editing_block_id.set(None);
+    }
+
+    /// Navigate to a WikiLink target (opening an existing note or creating a new `.md` note).
+    pub fn open_wikilink(&mut self, target: &str) {
+        fn find_in_nodes(nodes: &[VaultNode], target_lower: &str) -> Option<PathBuf> {
+            for node in nodes {
+                match node {
+                    VaultNode::Note { relative_path, .. } => {
+                        let rel = relative_path
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                            .to_ascii_lowercase();
+                        let stem = relative_path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        if stem == target_lower
+                            || rel == target_lower
+                            || rel == format!("{target_lower}.md")
+                        {
+                            return Some(relative_path.clone());
+                        }
+                    }
+                    VaultNode::Folder { children, .. } => {
+                        if let Some(found) = find_in_nodes(children, target_lower) {
+                            return Some(found);
+                        }
+                    }
+                }
+            }
+            None
+        }
+
+        let base = target.split('|').next().unwrap_or(target).trim();
+        let note_name = base.split('#').next().unwrap_or(base).trim();
+        if note_name.is_empty() {
+            return;
+        }
+        let target_lower = note_name.to_ascii_lowercase();
+        let existing = find_in_nodes(&(self.vault_tree)(), &target_lower);
+        if let Some(path) = existing {
+            self.open_note(path);
+        } else {
+            self.create_new_note(note_name.to_string());
+        }
+    }
+
+    /// Toggle a Markdown task list checkbox (`[ ]` <-> `[x]`) directly from Preview mode.
+    pub fn toggle_task_checkbox(&mut self, raw_start: usize, raw_end: usize, item_index: usize) {
+        if !(self.active_doc_editable)() {
+            return;
+        }
+        let current = (self.active_note_content)();
+        let start = raw_start.min(current.len());
+        let end = raw_end.min(current.len()).max(start);
+        let slice = &current[start..end];
+
+        let mut seen = 0usize;
+        let mut new_slice = String::with_capacity(slice.len());
+        for line in slice.split_inclusive('\n') {
+            let trimmed_start = line.trim_start();
+            let indent_len = line.len() - trimmed_start.len();
+            let is_task = trimmed_start.starts_with("- [ ] ")
+                || trimmed_start.starts_with("* [ ] ")
+                || trimmed_start.starts_with("- [x] ")
+                || trimmed_start.starts_with("- [X] ")
+                || trimmed_start.starts_with("* [x] ")
+                || trimmed_start.starts_with("* [X] ");
+            if is_task {
+                if seen == item_index {
+                    new_slice.push_str(&line[..indent_len]);
+                    let bullet = &trimmed_start[..2];
+                    let checked = trimmed_start.as_bytes()[3] != b' ';
+                    new_slice.push_str(bullet);
+                    new_slice.push_str(if checked { "[ ] " } else { "[x] " });
+                    new_slice.push_str(&trimmed_start[6..]);
+                } else {
+                    new_slice.push_str(line);
+                }
+                seen += 1;
+            } else {
+                new_slice.push_str(line);
+            }
+        }
+
+        let updated = replace_block_raw(&current, start, end, &new_slice);
+        if updated != current {
+            self.active_note_content.set(updated);
+            self.is_dirty.set(true);
+        }
     }
 
     /// Save the currently active document to disk and update SQLite index.
@@ -1068,7 +1166,7 @@ impl WorkspaceState {
                         let _ = database.delete_document(&old_rel);
                         let kind =
                             DocumentKind::from_path(&new_rel).unwrap_or(DocumentKind::Markdown);
-                        if kind != DocumentKind::Pdf {
+                        if !kind.is_binary() {
                             if let Ok(content) = VaultManager::read_note(&info.root_path, &new_rel)
                             {
                                 let _ = database.index_document(&new_rel, kind, &content);

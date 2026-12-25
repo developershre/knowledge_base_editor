@@ -159,6 +159,36 @@ fn BlockPreview(block: DocumentBlock) -> Element {
                 "{text}"
             }
         },
+        BlockKind::Callout { title, body, .. } => rsx! {
+            div { class: "rounded-lg border-l-4 border-primary/60 bg-primary/10 px-4 py-3 space-y-1",
+                div { class: "text-xs font-semibold uppercase tracking-wide text-primary", "{title}" }
+                if !body.is_empty() {
+                    div { class: "text-sm whitespace-pre-wrap text-foreground/90", "{body}" }
+                }
+            }
+        },
+        BlockKind::Table { headers, rows } => rsx! {
+            div { class: "overflow-x-auto rounded-lg border border-border",
+                table { class: "w-full text-left text-xs border-collapse",
+                    thead { class: "bg-muted/60 border-b border-border",
+                        tr {
+                            for cell in headers {
+                                th { class: "px-3 py-2 font-semibold", SpanList { spans: cell } }
+                            }
+                        }
+                    }
+                    tbody { class: "divide-y divide-border/60",
+                        for row in rows {
+                            tr {
+                                for cell in row {
+                                    td { class: "px-3 py-2", SpanList { spans: cell } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         BlockKind::CodeBlock { language, code } => rsx! {
             pre { class: "rounded-lg border border-border bg-muted/50 p-3 overflow-x-auto text-xs font-mono",
                 if let Some(lang) = language {
@@ -185,6 +215,27 @@ fn SpanList(spans: Vec<InlineSpan>) -> Element {
                 InlineSpan::Text(t) => rsx! { "{t}" },
                 InlineSpan::Bold(t) => rsx! { strong { class: "font-semibold", "{t}" } },
                 InlineSpan::Italic(t) => rsx! { em { class: "italic", "{t}" } },
+                InlineSpan::Strikethrough(t) => rsx! { del { class: "line-through opacity-70", "{t}" } },
+                InlineSpan::Highlight(t) => rsx! {
+                    mark { class: "rounded bg-yellow-400/25 px-1 text-foreground", "{t}" }
+                },
+                InlineSpan::Tag(tag) => rsx! {
+                    span { class: "inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary", "#{tag}" }
+                },
+                InlineSpan::Embed(target) => {
+                    let tgt = target.clone();
+                    rsx! {
+                        button {
+                            r#type: "button",
+                            class: "text-primary underline decoration-primary/40 hover:decoration-primary cursor-pointer",
+                            onclick: move |e: MouseEvent| {
+                                e.stop_propagation();
+                                state.open_wikilink(&tgt);
+                            },
+                            "![[{target}]]"
+                        }
+                    }
+                }
                 InlineSpan::Code(t) => rsx! {
                     code { class: "rounded bg-muted px-1.5 py-0.5 font-mono text-xs", "{t}" }
                 },

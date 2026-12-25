@@ -1,10 +1,10 @@
-use dioxus::desktop::{use_window, Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{use_window, Config, DesktopContext, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 
 use components::{DesktopTitlebar, StatusBar};
 use state::{
-    open_app_settings_db, LeftPanel, SettingsEvent, WorkspaceState, MAX_LEFT_SIDEBAR_WIDTH,
-    MIN_LEFT_SIDEBAR_WIDTH,
+    open_app_settings_db, EditorMode, LeftPanel, SettingsEvent, WorkspaceState,
+    MAX_LEFT_SIDEBAR_WIDTH, MIN_LEFT_SIDEBAR_WIDTH,
 };
 use ui::components::ui::button::{Button, ButtonVariant};
 use ui::components::ui::dialog::{Dialog, DialogContent, DialogDescription, DialogTitle};
@@ -13,6 +13,7 @@ use ui::components::ui::label::Label;
 use views::{open_settings_window, Home, WelcomeView};
 
 mod components;
+mod editor;
 mod state;
 mod views;
 
@@ -66,9 +67,48 @@ fn main() {
     dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(App);
 }
 
+/// Open a vault in its own independent frameless desktop window without closing existing windows.
+pub fn open_vault_window(vault_path: std::path::PathBuf, hw_accel: bool, window: &DesktopContext) {
+    let title = vault_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|n| format!("{n} - Orynthia"))
+        .unwrap_or_else(|| "Orynthia".to_string());
+
+    let wb = WindowBuilder::new()
+        .with_title(title)
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(1280.0, 820.0));
+
+    let mut cfg = Config::new()
+        .with_window(wb)
+        .with_menu(None)
+        .with_disable_context_menu(true)
+        .with_windows_browser_args(windows_gpu_args(hw_accel));
+
+    if let Some(icon) = load_app_icon() {
+        cfg = cfg.with_icon(icon);
+    }
+
+    let dom = VirtualDom::new_with_props(
+        WorkspaceApp,
+        WorkspaceAppProps {
+            initial_vault: Some(vault_path),
+        },
+    );
+    window.new_window(dom, cfg);
+}
+
 #[component]
 fn App() -> Element {
-    let mut state = WorkspaceState::new();
+    rsx! {
+        WorkspaceApp { initial_vault: None }
+    }
+}
+
+#[component]
+pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
+    let mut state = WorkspaceState::new_with_vault(initial_vault);
     // `WorkspaceState::new` re-runs on every render (it builds this component's
     // hooks), so its one-shot work is guarded here rather than inside it.
     let restored = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(false)));
@@ -130,6 +170,28 @@ fn App() -> Element {
         tx
     });
     state.settings_tx.set(Some(tx));
+    let autosave_gen = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
+    use_effect(move || {
+        let dirty = (state.is_dirty)();
+        let _content = (state.active_note_content)();
+        if !dirty {
+            return;
+        }
+        let ticket = autosave_gen.get().wrapping_add(1);
+        autosave_gen.set(ticket);
+        let gen_ref = autosave_gen.clone();
+        let mut save_state = state;
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+            if gen_ref.get() == ticket
+                && (save_state.is_dirty)()
+                && (save_state.active_doc_editable)()
+                && (save_state.active_note_path)().is_some()
+            {
+                save_state.save_active_note();
+            }
+        });
+    });
     use_context_provider(|| state);
     let window = use_window();
     let win_for_keys = window.clone();
@@ -226,6 +288,16 @@ fn App() -> Element {
                         state.left_sidebar_open.set(true);
                         state.left_panel.set(LeftPanel::Search);
                     }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("e") => {
+                        e.prevent_default();
+                        state.commit_block_edit();
+                        let next = if (state.editor_mode)() == EditorMode::Source {
+                            EditorMode::Hybrid
+                        } else {
+                            EditorMode::Source
+                        };
+                        state.editor_mode.set(next);
+                    }
                     Key::Character(ref ch) if ch == "," => {
                         e.prevent_default();
                         open_settings_window(&state, &win_for_keys);
@@ -235,12 +307,12 @@ fn App() -> Element {
             },
 
             if (state.show_welcome_page)() {
-                WelcomeView {}
+                WelcomeView { is_standalone_manager: false }
             } else {
                 DesktopTitlebar {}
 
                 main { class: "flex-1 flex min-h-0 overflow-hidden",
-                    Router::<Route> {}
+                    Home {}
                 }
 
                 StatusBar {}

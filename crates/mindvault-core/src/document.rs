@@ -8,9 +8,15 @@ use serde::{Deserialize, Serialize};
 pub enum DocumentKind {
     Markdown,
     Yaml,
+    Json,
+    Csv,
+    Code,
     Text,
     Pdf,
     Canvas,
+    Image,
+    Audio,
+    Video,
 }
 
 impl DocumentKind {
@@ -18,11 +24,21 @@ impl DocumentKind {
     pub fn from_path(path: &Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
-            "md" | "markdown" => Some(Self::Markdown),
+            "md" | "markdown" | "mdx" => Some(Self::Markdown),
             "yaml" | "yml" => Some(Self::Yaml),
-            "txt" | "log" | "csv" | "toml" | "json" => Some(Self::Text),
+            "json" | "jsonc" => Some(Self::Json),
+            "csv" | "tsv" => Some(Self::Csv),
+            "rs" | "py" | "js" | "jsx" | "ts" | "tsx" | "html" | "htm" | "css" | "scss"
+            | "sql" | "sh" | "bash" | "ps1" | "toml" | "ini" | "env" | "xml" | "c" | "cpp"
+            | "h" | "hpp" | "go" | "java" | "kt" | "swift" | "rb" | "php" | "lua" => {
+                Some(Self::Code)
+            }
+            "txt" | "log" | "conf" | "cfg" => Some(Self::Text),
             "pdf" => Some(Self::Pdf),
             "canvas" => Some(Self::Canvas),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" => Some(Self::Image),
+            "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" | "opus" => Some(Self::Audio),
+            "mp4" | "webm" | "mov" | "mkv" | "avi" => Some(Self::Video),
             _ => None,
         }
     }
@@ -32,15 +48,61 @@ impl DocumentKind {
         match self {
             Self::Markdown => "MD",
             Self::Yaml => "YAML",
+            Self::Json => "JSON",
+            Self::Csv => "CSV",
+            Self::Code => "CODE",
             Self::Text => "TXT",
             Self::Pdf => "PDF",
             Self::Canvas => "CANVAS",
+            Self::Image => "IMG",
+            Self::Audio => "AUDIO",
+            Self::Video => "VIDEO",
         }
     }
 
     /// Whether this document format can be edited inline and saved back to disk.
     pub const fn is_editable(self) -> bool {
-        !matches!(self, Self::Pdf)
+        !matches!(self, Self::Pdf | Self::Image | Self::Audio | Self::Video)
+    }
+
+    /// Whether this format stores binary/media data rather than UTF-8 text.
+    pub const fn is_binary(self) -> bool {
+        matches!(self, Self::Pdf | Self::Image | Self::Audio | Self::Video)
+    }
+
+    /// Whether this format is a visual/playable media asset.
+    pub const fn is_media(self) -> bool {
+        matches!(self, Self::Image | Self::Audio | Self::Video)
+    }
+
+    /// MIME type for embedding local media assets in the viewer.
+    pub fn mime_type_for_path(path: &Path) -> &'static str {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "bmp" => "image/bmp",
+            "ico" => "image/x-icon",
+            "mp3" => "audio/mpeg",
+            "wav" => "audio/wav",
+            "ogg" | "opus" => "audio/ogg",
+            "flac" => "audio/flac",
+            "m4a" | "aac" => "audio/mp4",
+            "mp4" => "video/mp4",
+            "webm" => "video/webm",
+            "mov" => "video/quicktime",
+            "mkv" => "video/x-matroska",
+            "avi" => "video/x-msvideo",
+            "pdf" => "application/pdf",
+            _ => "application/octet-stream",
+        }
     }
 }
 
@@ -58,8 +120,12 @@ pub enum InlineSpan {
     Text(String),
     Bold(String),
     Italic(String),
+    Strikethrough(String),
+    Highlight(String),
     Code(String),
     WikiLink(String),
+    Embed(String),
+    Tag(String),
     Link { label: String, url: String },
 }
 
@@ -89,6 +155,15 @@ pub enum BlockKind {
     },
     Blockquote {
         text: String,
+    },
+    Callout {
+        kind: String,
+        title: String,
+        body: String,
+    },
+    Table {
+        headers: Vec<Vec<InlineSpan>>,
+        rows: Vec<Vec<Vec<InlineSpan>>>,
     },
     CodeBlock {
         language: Option<String>,
@@ -162,11 +237,13 @@ pub fn display_rel_path(path: &std::path::Path) -> String {
 /// heading, quote, fence, …) so callers fall back to showing its raw source —
 /// those constructs belong to block-level editing, not inline rendering.
 pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
     let mut spans = Vec::new();
     let mut plain = String::new();
     let mut bold = false;
     let mut italic = false;
+    let mut strikethrough = false;
     let mut link_url: Option<String> = None;
     let mut link_label = String::new();
 
@@ -174,20 +251,29 @@ pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => {}
-                Tag::Strong => bold = true,
-                Tag::Emphasis => italic = true,
+                Tag::Strong => {
+                    flush_plain(&mut plain, &mut spans);
+                    bold = true;
+                }
+                Tag::Emphasis => {
+                    flush_plain(&mut plain, &mut spans);
+                    italic = true;
+                }
+                Tag::Strikethrough => {
+                    flush_plain(&mut plain, &mut spans);
+                    strikethrough = true;
+                }
                 Tag::Link { dest_url, .. } => {
+                    flush_plain(&mut plain, &mut spans);
                     link_url = Some(dest_url.to_string());
                     link_label.clear();
                 }
-                // Inline tags we render without special styling of their own.
-                Tag::Strikethrough | Tag::Superscript | Tag::Subscript => {}
-                // Everything else (heading, list, quote, fence, table, html)
-                // only makes sense as a block: let the caller show raw source.
+                Tag::Superscript | Tag::Subscript => {}
                 _ => return None,
             },
             Event::End(TagEnd::Strong) => bold = false,
             Event::End(TagEnd::Emphasis) => italic = false,
+            Event::End(TagEnd::Strikethrough) => strikethrough = false,
             Event::End(TagEnd::Link) => {
                 if let Some(url) = link_url.take() {
                     spans.push(InlineSpan::Link {
@@ -200,6 +286,8 @@ pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
             Event::Text(t) => {
                 if link_url.is_some() {
                     link_label.push_str(&t);
+                } else if strikethrough {
+                    spans.push(InlineSpan::Strikethrough(t.to_string()));
                 } else if bold {
                     spans.push(InlineSpan::Bold(t.to_string()));
                 } else if italic {
@@ -229,22 +317,83 @@ fn flush_plain(plain: &mut String, spans: &mut Vec<InlineSpan>) {
         return;
     }
     let text = std::mem::take(plain);
-    let mut rest = text.as_str();
-    while let Some(start) = rest.find("[[") {
-        if start > 0 {
-            spans.push(InlineSpan::Text(rest[..start].to_string()));
+    split_obsidian_inline(&text, spans);
+}
+
+/// Split plain text into Obsidian inline tokens (`![[embed]]`, `[[wikilink]]`, `==highlight==`, `#tag`).
+fn split_obsidian_inline(text: &str, out: &mut Vec<InlineSpan>) {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut plain_start = 0usize;
+
+    while i < len {
+        // ![[embed]]
+        if text[i..].starts_with("![[") {
+            if let Some(end_rel) = text[i + 3..].find("]]") {
+                if i > plain_start {
+                    out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                }
+                let target = text[i + 3..i + 3 + end_rel].trim().to_string();
+                out.push(InlineSpan::Embed(target));
+                i = i + 3 + end_rel + 2;
+                plain_start = i;
+                continue;
+            }
         }
-        let after = &rest[start + 2..];
-        if let Some(end) = after.find("]]") {
-            spans.push(InlineSpan::WikiLink(after[..end].trim().to_string()));
-            rest = &after[end + 2..];
-        } else {
-            spans.push(InlineSpan::Text(rest[start..].to_string()));
-            return;
+        // [[wikilink]]
+        if text[i..].starts_with("[[") {
+            if let Some(end_rel) = text[i + 2..].find("]]") {
+                if i > plain_start {
+                    out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                }
+                let target = text[i + 2..i + 2 + end_rel].trim().to_string();
+                out.push(InlineSpan::WikiLink(target));
+                i = i + 2 + end_rel + 2;
+                plain_start = i;
+                continue;
+            }
         }
+        // ==highlight==
+        if text[i..].starts_with("==") {
+            if let Some(end_rel) = text[i + 2..].find("==") {
+                if end_rel > 0 {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    let inner = text[i + 2..i + 2 + end_rel].to_string();
+                    out.push(InlineSpan::Highlight(inner));
+                    i = i + 2 + end_rel + 2;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        // #tag (only at start of text or after whitespace)
+        if bytes[i] == b'#' {
+            let at_boundary = i == 0 || bytes[i - 1].is_ascii_whitespace();
+            if at_boundary && i + 1 < len {
+                let rest = &text[i + 1..];
+                let tag_len = rest
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-' || *b == b'/')
+                    .count();
+                if tag_len > 0 && !rest.as_bytes()[0].is_ascii_digit() {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    out.push(InlineSpan::Tag(rest[..tag_len].to_string()));
+                    i = i + 1 + tag_len;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        i += text[i..].chars().next().map_or(1, char::len_utf8);
     }
-    if !rest.is_empty() {
-        spans.push(InlineSpan::Text(rest.to_string()));
+
+    if plain_start < len {
+        out.push(InlineSpan::Text(text[plain_start..].to_string()));
     }
 }
 
@@ -253,9 +402,13 @@ pub fn parse_document_blocks(kind: DocumentKind, content: &str) -> Vec<DocumentB
     match kind {
         DocumentKind::Markdown => parse_markdown_blocks(content),
         DocumentKind::Yaml => parse_yaml_blocks(content),
+        DocumentKind::Json => parse_json_blocks(content),
+        DocumentKind::Csv => parse_csv_blocks(content),
+        DocumentKind::Code => parse_code_blocks(content),
         DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas => {
             parse_plaintext_blocks(content)
         }
+        DocumentKind::Image | DocumentKind::Audio | DocumentKind::Video => Vec::new(),
     }
 }
 
@@ -275,7 +428,8 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
     }
 
     let body = &content[body_offset..];
-    let options = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options =
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
     let parser = Parser::new_ext(body, options).into_offset_iter();
 
     let mut depth = 0usize;
@@ -285,6 +439,7 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
     let mut inline_spans: Vec<InlineSpan> = Vec::new();
     let mut bold = false;
     let mut italic = false;
+    let mut strikethrough = false;
     let mut link_url: Option<String> = None;
     let mut link_label = String::new();
 
@@ -294,6 +449,13 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
     let mut item_spans: Vec<InlineSpan> = Vec::new();
     let mut plain_buf = String::new();
 
+    let mut table_headers: Vec<Vec<InlineSpan>> = Vec::new();
+    let mut table_rows: Vec<Vec<Vec<InlineSpan>>> = Vec::new();
+    let mut current_row: Vec<Vec<InlineSpan>> = Vec::new();
+    let mut cell_spans: Vec<InlineSpan> = Vec::new();
+    let mut in_table_head = false;
+    let mut in_table_cell = false;
+
     for (event, range) in parser {
         match event {
             Event::Start(tag) => {
@@ -301,8 +463,10 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     push_text_with_wikilinks(
                         &plain_buf,
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                     );
                     plain_buf.clear();
                 }
@@ -312,6 +476,8 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     text_buf.clear();
                     inline_spans.clear();
                     list_items.clear();
+                    table_headers.clear();
+                    table_rows.clear();
                     if let Tag::List(start_num) = tag {
                         list_ordered = start_num.is_some();
                     }
@@ -319,6 +485,7 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     match &tag {
                         Tag::Strong => bold = true,
                         Tag::Emphasis => italic = true,
+                        Tag::Strikethrough => strikethrough = true,
                         Tag::Link { dest_url, .. } => {
                             link_url = Some(dest_url.to_string());
                             link_label.clear();
@@ -326,6 +493,17 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                         Tag::Item => {
                             item_checked = None;
                             item_spans.clear();
+                        }
+                        Tag::TableHead => {
+                            in_table_head = true;
+                            current_row.clear();
+                        }
+                        Tag::TableRow => {
+                            current_row.clear();
+                        }
+                        Tag::TableCell => {
+                            in_table_cell = true;
+                            cell_spans.clear();
                         }
                         _ => {}
                     }
@@ -337,8 +515,10 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     push_text_with_wikilinks(
                         &plain_buf,
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                     );
                     plain_buf.clear();
                 }
@@ -373,13 +553,15 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                             }
                         }
                         (Some(Tag::BlockQuote(_)), TagEnd::BlockQuote(_)) => {
-                            BlockKind::Blockquote {
-                                text: text_buf.trim().to_string(),
-                            }
+                            parse_callout_or_blockquote(text_buf.trim())
                         }
                         (Some(Tag::List(_)), TagEnd::List(_)) => BlockKind::List {
                             ordered: list_ordered,
                             items: std::mem::take(&mut list_items),
+                        },
+                        (Some(Tag::Table(_)), TagEnd::Table) => BlockKind::Table {
+                            headers: std::mem::take(&mut table_headers),
+                            rows: std::mem::take(&mut table_rows),
                         },
                         _ => BlockKind::Paragraph {
                             spans: std::mem::take(&mut inline_spans),
@@ -398,13 +580,21 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     match tag_end {
                         TagEnd::Strong => bold = false,
                         TagEnd::Emphasis => italic = false,
+                        TagEnd::Strikethrough => strikethrough = false,
                         TagEnd::Link => {
                             if let Some(url) = link_url.take() {
                                 let span = InlineSpan::Link {
                                     label: std::mem::take(&mut link_label),
                                     url,
                                 };
-                                push_span(&current_tag, &mut inline_spans, &mut item_spans, span);
+                                push_span(
+                                    &current_tag,
+                                    in_table_cell,
+                                    &mut inline_spans,
+                                    &mut item_spans,
+                                    &mut cell_spans,
+                                    span,
+                                );
                             }
                         }
                         TagEnd::Item => {
@@ -412,6 +602,19 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                                 checked: item_checked.take(),
                                 spans: std::mem::take(&mut item_spans),
                             });
+                        }
+                        TagEnd::TableCell => {
+                            in_table_cell = false;
+                            current_row.push(std::mem::take(&mut cell_spans));
+                        }
+                        TagEnd::TableHead => {
+                            in_table_head = false;
+                            table_headers = std::mem::take(&mut current_row);
+                        }
+                        TagEnd::TableRow => {
+                            if !in_table_head {
+                                table_rows.push(std::mem::take(&mut current_row));
+                            }
                         }
                         _ => {}
                     }
@@ -421,18 +624,31 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                 text_buf.push_str(&t);
                 if link_url.is_some() {
                     link_label.push_str(&t);
+                } else if strikethrough {
+                    push_span(
+                        &current_tag,
+                        in_table_cell,
+                        &mut inline_spans,
+                        &mut item_spans,
+                        &mut cell_spans,
+                        InlineSpan::Strikethrough(t.to_string()),
+                    );
                 } else if bold {
                     push_span(
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                         InlineSpan::Bold(t.to_string()),
                     );
                 } else if italic {
                     push_span(
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                         InlineSpan::Italic(t.to_string()),
                     );
                 } else {
@@ -444,16 +660,20 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     push_text_with_wikilinks(
                         &plain_buf,
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                     );
                     plain_buf.clear();
                 }
                 text_buf.push_str(&c);
                 push_span(
                     &current_tag,
+                    in_table_cell,
                     &mut inline_spans,
                     &mut item_spans,
+                    &mut cell_spans,
                     InlineSpan::Code(c.to_string()),
                 );
             }
@@ -462,16 +682,20 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
                     push_text_with_wikilinks(
                         &plain_buf,
                         &current_tag,
+                        in_table_cell,
                         &mut inline_spans,
                         &mut item_spans,
+                        &mut cell_spans,
                     );
                     plain_buf.clear();
                 }
-                text_buf.push(' ');
+                text_buf.push('\n');
                 push_span(
                     &current_tag,
+                    in_table_cell,
                     &mut inline_spans,
                     &mut item_spans,
+                    &mut cell_spans,
                     InlineSpan::Text(" ".to_string()),
                 );
             }
@@ -496,13 +720,46 @@ fn parse_markdown_blocks(content: &str) -> Vec<DocumentBlock> {
     blocks
 }
 
+fn parse_callout_or_blockquote(text: &str) -> BlockKind {
+    let mut lines = text.lines();
+    if let Some(first_line) = lines.next() {
+        let trimmed = first_line.trim();
+        if let Some(after_open) = trimmed.strip_prefix("[!") {
+            if let Some(close_idx) = after_open.find(']') {
+                let kind = after_open[..close_idx].trim().to_ascii_uppercase();
+                if !kind.is_empty() {
+                    let custom_title = after_open[close_idx + 1..].trim();
+                    let title = if custom_title.is_empty() {
+                        let mut chars = kind.to_ascii_lowercase().chars().collect::<Vec<_>>();
+                        if let Some(first) = chars.first_mut() {
+                            *first = first.to_ascii_uppercase();
+                        }
+                        chars.into_iter().collect()
+                    } else {
+                        custom_title.to_string()
+                    };
+                    let body = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+                    return BlockKind::Callout { kind, title, body };
+                }
+            }
+        }
+    }
+    BlockKind::Blockquote {
+        text: text.to_string(),
+    }
+}
+
 fn push_span(
     current_tag: &Option<Tag<'_>>,
+    in_table_cell: bool,
     inline_spans: &mut Vec<InlineSpan>,
     item_spans: &mut Vec<InlineSpan>,
+    cell_spans: &mut Vec<InlineSpan>,
     span: InlineSpan,
 ) {
-    if matches!(current_tag, Some(Tag::List(_))) {
+    if in_table_cell {
+        cell_spans.push(span);
+    } else if matches!(current_tag, Some(Tag::List(_))) {
         item_spans.push(span);
     } else {
         inline_spans.push(span);
@@ -512,45 +769,21 @@ fn push_span(
 fn push_text_with_wikilinks(
     text: &str,
     current_tag: &Option<Tag<'_>>,
+    in_table_cell: bool,
     inline_spans: &mut Vec<InlineSpan>,
     item_spans: &mut Vec<InlineSpan>,
+    cell_spans: &mut Vec<InlineSpan>,
 ) {
-    let mut rest = text;
-    while let Some(start) = rest.find("[[") {
-        if start > 0 {
-            push_span(
-                current_tag,
-                inline_spans,
-                item_spans,
-                InlineSpan::Text(rest[..start].to_string()),
-            );
-        }
-        let after = &rest[start + 2..];
-        if let Some(end) = after.find("]]") {
-            let target = after[..end].trim().to_string();
-            push_span(
-                current_tag,
-                inline_spans,
-                item_spans,
-                InlineSpan::WikiLink(target),
-            );
-            rest = &after[end + 2..];
-        } else {
-            push_span(
-                current_tag,
-                inline_spans,
-                item_spans,
-                InlineSpan::Text(rest[start..].to_string()),
-            );
-            return;
-        }
-    }
-    if !rest.is_empty() {
+    let mut parsed = Vec::new();
+    split_obsidian_inline(text, &mut parsed);
+    for span in parsed {
         push_span(
             current_tag,
+            in_table_cell,
             inline_spans,
             item_spans,
-            InlineSpan::Text(rest.to_string()),
+            cell_spans,
+            span,
         );
     }
 }
@@ -663,6 +896,77 @@ fn parse_yaml_blocks(content: &str) -> Vec<DocumentBlock> {
     }
 
     blocks
+}
+
+fn parse_json_blocks(content: &str) -> Vec<DocumentBlock> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let formatted = serde_json::from_str::<serde_json::Value>(trimmed)
+        .and_then(|v| serde_json::to_string_pretty(&v))
+        .unwrap_or_else(|_| content.to_string());
+    vec![DocumentBlock {
+        id: 0,
+        raw_start: 0,
+        raw_end: content.len(),
+        raw: content.to_string(),
+        kind: BlockKind::CodeBlock {
+            language: Some("json".to_string()),
+            code: formatted,
+        },
+    }]
+}
+
+fn parse_csv_blocks(content: &str) -> Vec<DocumentBlock> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let sep = if trimmed.lines().next().is_some_and(|l| l.contains('\t')) {
+        '\t'
+    } else {
+        ','
+    };
+    let mut all_rows: Vec<Vec<Vec<InlineSpan>>> = trimmed
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|line| {
+            line.split(sep)
+                .map(|cell| vec![InlineSpan::Text(cell.trim().to_string())])
+                .collect()
+        })
+        .collect();
+    if all_rows.is_empty() {
+        return Vec::new();
+    }
+    let headers = all_rows.remove(0);
+    vec![DocumentBlock {
+        id: 0,
+        raw_start: 0,
+        raw_end: content.len(),
+        raw: content.to_string(),
+        kind: BlockKind::Table {
+            headers,
+            rows: all_rows,
+        },
+    }]
+}
+
+fn parse_code_blocks(content: &str) -> Vec<DocumentBlock> {
+    if content.trim().is_empty() {
+        return Vec::new();
+    }
+    vec![DocumentBlock {
+        id: 0,
+        raw_start: 0,
+        raw_end: content.len(),
+        raw: content.to_string(),
+        kind: BlockKind::CodeBlock {
+            language: Some("code".to_string()),
+            code: content.to_string(),
+        },
+    }]
 }
 
 fn parse_plaintext_blocks(content: &str) -> Vec<DocumentBlock> {
