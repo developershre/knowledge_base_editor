@@ -22,3 +22,59 @@ body {
 .software-render * {
     backdrop-filter: none !important;
 }
+
+/* Shadcn-style minimal thin scrollbars */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--border, #3f3f46) 75%, transparent);
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-foreground, #71717a);
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* Clean multi-page PDF / print export of the active note */
+@media print {
+    html,
+    body,
+    #main,
+    .h-screen,
+    .min-h-0,
+    .overflow-hidden,
+    .overflow-y-auto {
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        color: #111827 !important;
+    }
+
+    [data-print-hide="true"] {
+        display: none !important;
+    }
+
+    [data-print-note="true"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        color: #111827 !important;
+    }
+
+    [data-print-note="true"] * {
+        color: #111827 !important;
+    }
+}

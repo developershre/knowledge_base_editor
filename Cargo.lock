@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "dioxus",
  "image",
@@ -3566,20 +3566,24 @@ dependencies = [
  "aes",
  "bitflags 2.13.2",
  "cbc",
+ "chrono",
  "ecb",
  "encoding_rs",
  "flate2",
  "getrandom 0.4.4",
  "indexmap 2.15.0",
  "itoa",
+ "jiff 0.2.46",
  "log",
  "md-5",
  "nom 8.0.0",
  "rand 0.10.5",
  "rangemap",
+ "rayon",
  "sha2",
  "stringprep",
  "thiserror 2.0.24",
+ "time",
  "ttf-parser",
  "weezl",
 ]
@@ -3777,10 +3781,11 @@ dependencies = [
 
 [[package]]
 name = "mindvault-core"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "async-openai",
  "gemini-genai",
+ "lopdf",
  "pdf-extract",
  "pulldown-cmark",
  "reqwest 0.12.28",
@@ -3793,7 +3798,7 @@ dependencies = [
 
 [[package]]
 name = "mindvault-storage"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "mindvault-core",
  "serde",
@@ -3842,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "mobile"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "dioxus",
  "ui",
@@ -6569,7 +6574,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "dioxus",
  "serde",
@@ -6905,7 +6910,7 @@ dependencies = [
 
 [[package]]
 name = "web"
-version = "0.1.4"
+version = "0.1.6"
 dependencies = [
  "dioxus",
  "mindvault-core",

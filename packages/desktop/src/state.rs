@@ -106,6 +106,7 @@ pub enum RightPanel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TabItem {
     NewTab,
+    Assistant,
     Document { title: String, rel_path: PathBuf },
 }
 
@@ -113,6 +114,7 @@ impl TabItem {
     pub fn label(&self) -> &str {
         match self {
             Self::NewTab => "New tab",
+            Self::Assistant => "AI Assistant",
             Self::Document { title, .. } => title,
         }
     }
@@ -185,12 +187,15 @@ pub struct WorkspaceState {
     pub command_palette_open: Signal<bool>,
     pub find_in_note_open: Signal<bool>,
     pub find_in_note_query: Signal<String>,
+    pub find_in_note_index: Signal<usize>,
+    pub trigger_add_property: Signal<u64>,
     pub bookmarked_notes: Signal<HashSet<PathBuf>>,
     pub language: Signal<AppLanguage>,
     pub graph_split_open: Signal<bool>,
     pub nav_history: Signal<Vec<PathBuf>>,
     pub nav_index: Signal<Option<usize>>,
     pub pending_folder_rename: Signal<Option<PathBuf>>,
+    pub pending_canvas_focus: Signal<Option<(PathBuf, String)>>,
 
     // Files & links + Core plugins settings
     pub new_note_folder: Signal<String>,
@@ -217,6 +222,8 @@ pub struct WorkspaceState {
     pub assistant_loading: Signal<bool>,
     pub assistant_error: Signal<Option<String>>,
     pub assistant_draft: Signal<String>,
+    pub assistant_request_id: Signal<u64>,
+    pub assistant_cancel: Signal<Option<std::sync::Arc<tokio::sync::Notify>>>,
 }
 
 impl WorkspaceState {
@@ -411,12 +418,15 @@ impl WorkspaceState {
             command_palette_open: use_signal(|| false),
             find_in_note_open: use_signal(|| false),
             find_in_note_query: use_signal(String::new),
+            find_in_note_index: use_signal(|| 0),
+            trigger_add_property: use_signal(|| 0),
             bookmarked_notes: use_signal(HashSet::new),
             language: use_signal(|| initial_lang),
             graph_split_open: use_signal(|| false),
             nav_history: use_signal(Vec::new),
             nav_index: use_signal(|| None),
             pending_folder_rename: use_signal(|| None),
+            pending_canvas_focus: use_signal(|| None),
             new_note_folder: use_signal(|| init_new_note_folder),
             attachment_folder: use_signal(|| init_attachment_folder),
             confirm_delete: use_signal(|| init_confirm_delete),
@@ -439,6 +449,8 @@ impl WorkspaceState {
             assistant_loading: use_signal(|| false),
             assistant_error: use_signal(|| None),
             assistant_draft: use_signal(String::new),
+            assistant_request_id: use_signal(|| 0),
+            assistant_cancel: use_signal(|| None),
         }
     }
 
@@ -822,8 +834,14 @@ impl WorkspaceState {
             kept.push(tab);
         }
 
-        // Pin the selection back onto the file that is really open.
-        if let Some(active_path) = (self.active_note_path)() {
+        // Pin the selection back onto the active page/file that is really open.
+        if (self.active_page)() == ActivePage::Assistant {
+            if !matches!(kept.get(new_active), Some(TabItem::Assistant)) {
+                if let Some(idx) = kept.iter().position(|t| matches!(t, TabItem::Assistant)) {
+                    new_active = idx;
+                }
+            }
+        } else if let Some(active_path) = (self.active_note_path)() {
             let selected_is_active = matches!(
                 kept.get(new_active),
                 Some(TabItem::Document { rel_path, .. }) if *rel_path == active_path
@@ -873,6 +891,28 @@ impl WorkspaceState {
         self.normalize_tabs();
     }
 
+    /// Open or focus the AI Assistant tab in the tab bar.
+    pub fn open_assistant_tab(&mut self) {
+        let mut tabs = (self.open_tabs)();
+        if let Some(existing_idx) = tabs.iter().position(|t| matches!(t, TabItem::Assistant)) {
+            self.select_tab(existing_idx);
+            return;
+        }
+        let active = (self.active_tab_index)().min(tabs.len().saturating_sub(1));
+        let idx = if tabs
+            .get(active)
+            .is_some_and(|t| matches!(t, TabItem::NewTab))
+        {
+            tabs[active] = TabItem::Assistant;
+            active
+        } else {
+            tabs.push(TabItem::Assistant);
+            tabs.len() - 1
+        };
+        self.open_tabs.set(tabs);
+        self.select_tab(idx);
+    }
+
     /// Select an existing tab by index.
     pub fn select_tab(&mut self, idx: usize) {
         let tabs = (self.open_tabs)();
@@ -888,6 +928,9 @@ impl WorkspaceState {
                 self.editing_block_id.set(None);
                 self.active_page.set(ActivePage::Workspace);
                 self.refresh_active_metadata();
+            }
+            TabItem::Assistant => {
+                self.active_page.set(ActivePage::Assistant);
             }
             TabItem::Document { rel_path, .. } => {
                 self.push_nav_history(&rel_path);
@@ -1058,16 +1101,216 @@ impl WorkspaceState {
         true
     }
 
+    /// Copy text to the OS clipboard reliably, with WebView clipboard API fallback.
+    pub fn copy_to_clipboard(text: &str) {
+        #[cfg(target_os = "windows")]
+        {
+            use std::io::Write;
+            use std::os::windows::process::CommandExt;
+            use std::process::{Command, Stdio};
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            if let Ok(mut child) = Command::new("clip")
+                .stdin(Stdio::piped())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let _ = child.wait();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            if let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let _ = child.wait();
+            }
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            use std::io::Write;
+            use std::process::{Command, Stdio};
+            let cmd = Command::new("wl-copy")
+                .stdin(Stdio::piped())
+                .spawn()
+                .or_else(|_| {
+                    Command::new("xclip")
+                        .args(["-selection", "clipboard"])
+                        .stdin(Stdio::piped())
+                        .spawn()
+                });
+            if let Ok(mut child) = cmd {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let _ = child.wait();
+            }
+        }
+        if let Ok(json_text) = serde_json::to_string(text) {
+            let _ = dioxus::document::eval(&format!(
+                "navigator.clipboard && navigator.clipboard.writeText({json_text}).catch(() => {{}});"
+            ));
+        }
+    }
+
+    /// Read plain text from the OS clipboard.
+    pub fn read_from_clipboard() -> Option<String> {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            use std::process::Command;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let out = Command::new("powershell")
+                .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .ok()?;
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                let trimmed = text.strip_suffix("\r\n").or_else(|| text.strip_suffix('\n')).unwrap_or(&text);
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+            None
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("pbpaste").output().ok()?;
+            if out.status.success() {
+                return Some(String::from_utf8_lossy(&out.stdout).to_string());
+            }
+            None
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let out = std::process::Command::new("wl-paste")
+                .arg("-n")
+                .output()
+                .or_else(|_| {
+                    std::process::Command::new("xclip")
+                        .args(["-o", "-selection", "clipboard"])
+                        .output()
+                })
+                .ok()?;
+            if out.status.success() {
+                return Some(String::from_utf8_lossy(&out.stdout).to_string());
+            }
+            None
+        }
+    }
+
+    /// Perform Cut, Copy, Paste, or Select All across focused inputs, CodeMirror, or active note.
+    pub fn perform_edit_action(&mut self, action: &str) {
+        match action {
+            "copy" | "cut" => {
+                let is_cut = action == "cut";
+                spawn(async move {
+                    let mut eval = dioxus::document::eval(&format!(
+                        r#"
+                        const isCut = {is_cut};
+                        const el = document.activeElement;
+                        let selected = '';
+                        if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && typeof el.selectionStart === 'number'))) {{
+                            const start = el.selectionStart ?? 0;
+                            const end = el.selectionEnd ?? 0;
+                            if (end > start) {{
+                                selected = el.value.slice(start, end);
+                                if (isCut && !el.readOnly && !el.disabled) {{
+                                    el.setRangeText('', start, end, 'start');
+                                    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                                }}
+                            }}
+                        }} else {{
+                            selected = window.getSelection ? window.getSelection().toString() : '';
+                            if (isCut) {{
+                                document.execCommand && document.execCommand('cut');
+                            }} else {{
+                                document.execCommand && document.execCommand('copy');
+                            }}
+                        }}
+                        dioxus.send(selected);
+                        "#
+                    ));
+                    if let Ok(text) = eval.recv::<String>().await {
+                        if !text.is_empty() {
+                            Self::copy_to_clipboard(&text);
+                        }
+                    }
+                });
+            }
+            "paste" => {
+                let Some(clip) = Self::read_from_clipboard() else {
+                    return;
+                };
+                let Ok(json_clip) = serde_json::to_string(&clip) else {
+                    return;
+                };
+                let mut content_sig = self.active_note_content;
+                let mut dirty_sig = self.is_dirty;
+                let active_note_exists = (self.active_note_path)().is_some();
+                let editable = (self.active_doc_editable)();
+                spawn(async move {
+                    let mut eval = dioxus::document::eval(&format!(
+                        r#"
+                        const text = {json_clip};
+                        const el = document.activeElement;
+                        if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && typeof el.selectionStart === 'number')) && !el.readOnly && !el.disabled) {{
+                            const start = el.selectionStart ?? el.value.length;
+                            const end = el.selectionEnd ?? el.value.length;
+                            el.setRangeText(text, start, end, 'end');
+                            el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                            dioxus.send(true);
+                        }} else if (el && (el.isContentEditable || el.closest?.('.cm-content'))) {{
+                            document.execCommand && document.execCommand('insertText', false, text);
+                            dioxus.send(true);
+                        }} else {{
+                            dioxus.send(false);
+                        }}
+                        "#
+                    ));
+                    let handled = eval.recv::<bool>().await.unwrap_or(false);
+                    if !handled && active_note_exists && editable {
+                        let mut cur = content_sig();
+                        if !cur.is_empty() && !cur.ends_with('\n') {
+                            cur.push('\n');
+                        }
+                        cur.push_str(&clip);
+                        content_sig.set(cur);
+                        dirty_sig.set(true);
+                    }
+                });
+            }
+            "select_all" => {
+                let _ = dioxus::document::eval(
+                    r#"
+                    const el = document.activeElement;
+                    if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.select))) {
+                        el.select();
+                    } else {
+                        document.execCommand && document.execCommand('selectAll');
+                    }
+                    "#,
+                );
+            }
+            _ => {}
+        }
+    }
+
     /// Reveal a file or folder in the OS file manager (Windows Explorer / Finder / xdg-open).
     pub fn show_in_system_explorer(&self, rel_path: &std::path::Path) {
         let Some(info) = (self.vault)() else {
             return;
         };
         let full = info.root_path.join(rel_path);
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        let full_str = full.display().to_string();
         #[cfg(target_os = "windows")]
         {
+            let full_str = full.to_string_lossy().replace('/', "\\");
             if full.is_dir() {
                 let _ = std::process::Command::new("explorer").arg(&full_str).spawn();
             } else {
@@ -1077,9 +1320,12 @@ impl WorkspaceState {
             }
         }
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open")
-            .args(["-R", &full_str])
-            .spawn();
+        {
+            let full_str = full.display().to_string();
+            let _ = std::process::Command::new("open")
+                .args(["-R", &full_str])
+                .spawn();
+        }
         #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
         {
             let dir = if full.is_dir() { full } else { full.parent().map(|p| p.to_path_buf()).unwrap_or(full) };
@@ -1092,15 +1338,26 @@ impl WorkspaceState {
         let Some(info) = (self.vault)() else {
             return;
         };
-        let full_str = info.root_path.join(rel_path).display().to_string();
+        let full = info.root_path.join(rel_path);
         #[cfg(target_os = "windows")]
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", &full_str])
-            .spawn();
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let full_str = full.to_string_lossy().replace('/', "\\");
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", &full_str])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(&full_str).spawn();
+        {
+            let full_str = full.display().to_string();
+            let _ = std::process::Command::new("open").arg(&full_str).spawn();
+        }
         #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-        let _ = std::process::Command::new("xdg-open").arg(&full_str).spawn();
+        {
+            let _ = std::process::Command::new("xdg-open").arg(&full).spawn();
+        }
     }
 
     /// Open any supported document (Markdown, YAML, TXT, PDF) in the active tab or reuse existing tab.
@@ -1244,9 +1501,18 @@ impl WorkspaceState {
         self.editing_block_id.set(None);
     }
 
-    /// Navigate to a WikiLink target (opening an existing note or creating a new `.md` note).
-    pub fn open_wikilink(&mut self, target: &str) {
-        fn find_in_nodes(nodes: &[VaultNode], target_lower: &str) -> Option<PathBuf> {
+    fn resolve_wikilink_path(
+        &self,
+        target: &str,
+        prefer_canvas: bool,
+    ) -> (Option<PathBuf>, String, Option<String>) {
+        fn find_in_nodes(
+            nodes: &[VaultNode],
+            target_lower: &str,
+            clean_target: &str,
+            prefer_canvas: bool,
+        ) -> Option<PathBuf> {
+            let mut fallback: Option<PathBuf> = None;
             for node in nodes {
                 match node {
                     VaultNode::Note { relative_path, .. } => {
@@ -1254,41 +1520,179 @@ impl WorkspaceState {
                             .to_string_lossy()
                             .replace('\\', "/")
                             .to_ascii_lowercase();
+                        let file_name = relative_path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
                         let stem = relative_path
                             .file_stem()
                             .and_then(|s| s.to_str())
                             .unwrap_or("")
                             .to_ascii_lowercase();
-                        if stem == target_lower
+                        let is_canvas = rel.ends_with(".canvas");
+                        let matches = stem == clean_target
+                            || file_name == target_lower
                             || rel == target_lower
-                            || rel == format!("{target_lower}.md")
-                            || rel.ends_with(&format!("/{target_lower}.md"))
-                            || rel.ends_with(&format!("/{target_lower}"))
-                        {
-                            return Some(relative_path.clone());
+                            || rel == format!("{clean_target}.md")
+                            || rel == format!("{clean_target}.canvas")
+                            || rel.ends_with(&format!("/{clean_target}.md"))
+                            || rel.ends_with(&format!("/{clean_target}.canvas"))
+                            || rel.ends_with(&format!("/{target_lower}"));
+                        if matches {
+                            if !prefer_canvas || is_canvas {
+                                return Some(relative_path.clone());
+                            }
+                            if fallback.is_none() {
+                                fallback = Some(relative_path.clone());
+                            }
                         }
                     }
                     VaultNode::Folder { children, .. } => {
-                        if let Some(found) = find_in_nodes(children, target_lower) {
-                            return Some(found);
+                        if let Some(found) =
+                            find_in_nodes(children, target_lower, clean_target, prefer_canvas)
+                        {
+                            let is_canvas = found
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .is_some_and(|e| e.eq_ignore_ascii_case("canvas"));
+                            if !prefer_canvas || is_canvas {
+                                return Some(found);
+                            }
+                            if fallback.is_none() {
+                                fallback = Some(found);
+                            }
                         }
                     }
                 }
             }
-            None
+            fallback
+        }
+
+        fn find_canvas_with_fragment(
+            nodes: &[VaultNode],
+            root: &std::path::Path,
+            frag_lower: &str,
+        ) -> Option<PathBuf> {
+            let mut first_canvas: Option<PathBuf> = None;
+            for node in nodes {
+                match node {
+                    VaultNode::Note {
+                        relative_path,
+                        kind: DocumentKind::Canvas,
+                        ..
+                    } => {
+                        if first_canvas.is_none() {
+                            first_canvas = Some(relative_path.clone());
+                        }
+                        if let Ok(raw) = std::fs::read_to_string(root.join(relative_path)) {
+                            let doc = mindvault_core::canvas::CanvasDocument::from_json(&raw);
+                            if doc.nodes.iter().any(|n| {
+                                n.id.eq_ignore_ascii_case(frag_lower)
+                                    || n.title_or_text().trim().eq_ignore_ascii_case(frag_lower)
+                                    || n.title_or_text()
+                                        .lines()
+                                        .next()
+                                        .unwrap_or("")
+                                        .trim()
+                                        .eq_ignore_ascii_case(frag_lower)
+                            }) {
+                                return Some(relative_path.clone());
+                            }
+                        }
+                    }
+                    VaultNode::Folder { children, .. } => {
+                        if let Some(found) = find_canvas_with_fragment(children, root, frag_lower) {
+                            return Some(found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            first_canvas
         }
 
         let base = target.split('|').next().unwrap_or(target).trim();
-        let note_name = base.split('#').next().unwrap_or(base).trim();
+        let (note_name, fragment_opt) = match base.split_once('#') {
+            Some((n, f)) => (
+                n.trim(),
+                Some(f.trim().to_string()).filter(|s| !s.is_empty()),
+            ),
+            None => (base, None),
+        };
+        if note_name.is_empty() {
+            return (None, String::new(), fragment_opt);
+        }
+        let target_lower = note_name.replace('\\', "/").to_ascii_lowercase();
+        let clean_target = target_lower
+            .strip_suffix(".canvas")
+            .or_else(|| target_lower.strip_suffix(".md"))
+            .unwrap_or(&target_lower);
+        let prefer = prefer_canvas || fragment_opt.is_some();
+
+        let tree = (self.vault_tree)();
+        let mut found = find_in_nodes(&tree, &target_lower, clean_target, prefer);
+
+        // Fallback: if vault_tree was stale or incomplete, scan disk directly.
+        if found.is_none() {
+            if let Some(info) = (self.vault)() {
+                if let Ok(disk_tree) = VaultManager::scan_tree(&info.root_path) {
+                    found = find_in_nodes(&disk_tree, &target_lower, clean_target, prefer);
+                    if found.is_none()
+                        && (clean_target == "canvas" || target_lower.ends_with(".canvas"))
+                    {
+                        if let Some(frag) = fragment_opt.as_deref() {
+                            found = find_canvas_with_fragment(
+                                &disk_tree,
+                                &info.root_path,
+                                &frag.to_ascii_lowercase(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        (found, note_name.to_string(), fragment_opt)
+    }
+
+    /// Resolve a WikiLink or Embed target to a `.canvas` file path and optional `#fragment`.
+    pub fn resolve_canvas_link(&self, target: &str) -> Option<(PathBuf, Option<String>)> {
+        let (path_opt, _, fragment_opt) = self.resolve_wikilink_path(target, true);
+        let path = path_opt?;
+        let is_canvas = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("canvas"));
+        if is_canvas {
+            Some((path, fragment_opt))
+        } else {
+            None
+        }
+    }
+
+    /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
+    pub fn open_wikilink(&mut self, target: &str) {
+        let (existing, note_name, fragment_opt) = self.resolve_wikilink_path(target, false);
         if note_name.is_empty() {
             return;
         }
-        let target_lower = note_name.to_ascii_lowercase();
-        let existing = find_in_nodes(&(self.vault_tree)(), &target_lower);
         if let Some(path) = existing {
+            if let Some(frag) = fragment_opt {
+                let is_canvas = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("canvas"));
+                if is_canvas {
+                    self.pending_canvas_focus.set(Some((path.clone(), frag)));
+                    self.editor_mode.set(EditorMode::Hybrid);
+                }
+            }
             self.open_note(path);
+        } else if note_name.to_ascii_lowercase().ends_with(".canvas") {
+            self.create_new_canvas(note_name);
         } else {
-            self.create_new_note(note_name.to_string());
+            self.create_new_note(note_name);
         }
     }
 
@@ -1606,7 +2010,7 @@ impl WorkspaceState {
                 TabItem::Document { rel_path, .. } => {
                     Some(rel_path.to_string_lossy().replace('\\', "/"))
                 }
-                TabItem::NewTab => None,
+                TabItem::NewTab | TabItem::Assistant => None,
             })
             .collect();
         let active_file = (self.active_note_path)()
@@ -1715,7 +2119,7 @@ impl WorkspaceState {
         });
     }
 
-    /// Expand all ancestor folders of `rel_path` and open the Explorer sidebar.
+    /// Expand all ancestor folders of `rel_path`, open the Explorer sidebar, and scroll it into view.
     pub fn reveal_in_navigation(&mut self, rel_path: &std::path::Path) {
         {
             let mut collapsed = self.collapsed_folders.write();
@@ -1729,6 +2133,9 @@ impl WorkspaceState {
         }
         self.left_sidebar_open.set(true);
         self.left_panel.set(LeftPanel::Explorer);
+        let _ = dioxus::document::eval(
+            "requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('[data-active-nav=\"true\"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })));",
+        );
     }
 
     /// Move the active document to another folder inside the current vault.
@@ -2214,22 +2621,29 @@ impl WorkspaceState {
         self.save_app_setting("ai_max_chunks", &clamped.to_string());
     }
 
+    /// Interrupt any in-flight AI assistant request immediately.
+    pub fn stop_assistant(&mut self) {
+        let next_id = (self.assistant_request_id)().wrapping_add(1);
+        self.assistant_request_id.set(next_id);
+        if let Some(notify) = self.assistant_cancel.write().take() {
+            notify.notify_waiters();
+        }
+        self.assistant_loading.set(false);
+    }
+
     pub fn clear_assistant_chat(&mut self) {
+        self.stop_assistant();
         self.assistant_messages.set(Vec::new());
         self.assistant_error.set(None);
     }
 
-    /// Ask the vault-grounded AI assistant a question using RAG over the current vault scope.
+    /// Ask the AI assistant a question, using RAG over the current vault scope when a vault is open.
     pub fn ask_assistant(&mut self, raw_prompt: String) {
         let prompt = raw_prompt.trim().to_string();
         if prompt.is_empty() || (self.assistant_loading)() {
             return;
         }
-        let Some(vault) = (self.vault)() else {
-            self.assistant_error
-                .set(Some("Open a vault before asking the assistant.".to_string()));
-            return;
-        };
+        let vault_opt = (self.vault)();
         let Some(config) = self.active_ai_config() else {
             self.assistant_error.set(Some(
                 "No AI provider configured yet. Add one in Settings → AI Assistant.".to_string(),
@@ -2271,6 +2685,13 @@ impl WorkspaceState {
         self.assistant_error.set(None);
         self.assistant_loading.set(true);
 
+        let req_id = (self.assistant_request_id)().wrapping_add(1);
+        self.assistant_request_id.set(req_id);
+        let cancel_notify = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Some(prev) = self.assistant_cancel.write().replace(cancel_notify.clone()) {
+            prev.notify_waiters();
+        }
+
         let mut history = (self.assistant_messages)();
         history.push(ChatMessage::user(prompt.clone()));
         self.assistant_messages.set(history.clone());
@@ -2278,43 +2699,66 @@ impl WorkspaceState {
         let mut messages_sig = self.assistant_messages;
         let mut loading_sig = self.assistant_loading;
         let mut error_sig = self.assistant_error;
+        let req_id_sig = self.assistant_request_id;
+        let mut cancel_sig = self.assistant_cancel;
 
         spawn(async move {
-            let docs = tokio::task::spawn_blocking(move || {
-                collect_vault_docs(
-                    &vault.root_path,
-                    &tree,
-                    active_path.as_deref(),
-                    &active_content,
-                    scope,
-                    &tags_by_path,
-                    &links_by_path,
-                )
-            })
-            .await
-            .unwrap_or_default();
+            let (vault_name, docs) = if let Some(vault) = vault_opt {
+                let name = vault.name.clone();
+                let docs = tokio::task::spawn_blocking(move || {
+                    collect_vault_docs(
+                        &vault.root_path,
+                        &tree,
+                        active_path.as_deref(),
+                        &active_content,
+                        scope,
+                        &tags_by_path,
+                        &links_by_path,
+                    )
+                })
+                .await
+                .unwrap_or_default();
+                (name, docs)
+            } else {
+                ("Workspace".to_string(), Vec::new())
+            };
+
+            if req_id_sig() != req_id {
+                return;
+            }
 
             let total_docs = docs.len();
             let (chunks, fallback_citations) = retrieve_context(&docs, &prompt, config.max_chunks);
-            let system_prompt = build_rag_prompt(&vault.name, scope, total_docs, &chunks);
+            let system_prompt = build_rag_prompt(&vault_name, scope, total_docs, &chunks);
             let effective_model = config.provider.effective_model().to_string();
             let provider_name = config.provider.display_name().to_string();
 
-            match send_chat_request(&config, &system_prompt, &history).await {
-                Ok(answer) => {
-                    let citations = extract_citations(&answer, &fallback_citations);
-                    messages_sig.write().push(ChatMessage::assistant(
-                        answer,
-                        citations,
-                        provider_name,
-                        effective_model,
-                    ));
+            tokio::select! {
+                _ = cancel_notify.notified() => {
+                    return;
                 }
-                Err(err) => {
-                    error_sig.set(Some(err.to_string()));
+                result = send_chat_request(&config, &system_prompt, &history) => {
+                    if req_id_sig() != req_id {
+                        return;
+                    }
+                    match result {
+                        Ok(answer) => {
+                            let citations = extract_citations(&answer, &fallback_citations);
+                            messages_sig.write().push(ChatMessage::assistant(
+                                answer,
+                                citations,
+                                provider_name,
+                                effective_model,
+                            ));
+                        }
+                        Err(err) => {
+                            error_sig.set(Some(err.to_string()));
+                        }
+                    }
+                    cancel_sig.set(None);
+                    loading_sig.set(false);
                 }
             }
-            loading_sig.set(false);
         });
     }
 

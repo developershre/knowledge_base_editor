@@ -5,12 +5,6 @@
 
 use std::time::Duration;
 
-use async_openai::config::OpenAIConfig;
-use async_openai::types::{
-    ChatCompletionRequestAssistantMessageArgs, ChatCompletionRequestMessage,
-    ChatCompletionRequestSystemMessageArgs, ChatCompletionRequestUserMessageArgs,
-    CreateChatCompletionRequestArgs,
-};
 use gemini_genai::interactions::{
     CreateInteractionRequestBody, CreateModelInteraction,
     GenerationConfig as InteractionGenerationConfig, InteractionsInput, Model as InteractionModel,
@@ -50,6 +44,10 @@ pub async fn send_chat_request(
 fn split_gemini_base_url(raw: &str) -> (String, Option<String>) {
     let trimmed = raw.trim().trim_end_matches('/');
     let trimmed = trimmed
+        .strip_suffix("/openai")
+        .unwrap_or(trimmed)
+        .trim_end_matches('/');
+    let trimmed = trimmed
         .split("/models/")
         .next()
         .unwrap_or(trimmed)
@@ -69,13 +67,41 @@ fn split_gemini_base_url(raw: &str) -> (String, Option<String>) {
     (trimmed.to_string(), Some("v1beta".to_string()))
 }
 
-fn openai_api_base(raw: &str) -> String {
+fn openai_chat_completions_url(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
-    trimmed
-        .strip_suffix("/chat/completions")
-        .unwrap_or(trimmed)
-        .trim_end_matches('/')
-        .to_string()
+    if trimmed.ends_with("/chat/completions") {
+        return trimmed.to_string();
+    }
+    if trimmed == "https://openrouter.ai" || trimmed == "https://openrouter.ai/api" {
+        return "https://openrouter.ai/api/v1/chat/completions".to_string();
+    }
+    format!("{trimmed}/chat/completions")
+}
+
+fn is_reasoning_model(model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    m.starts_with("o1")
+        || m.starts_with("o3")
+        || m.starts_with("o4")
+        || m.starts_with("gpt-5")
+        || m.contains("/o1")
+        || m.contains("/o3")
+        || m.contains("/o4")
+}
+
+fn extract_suggested_gemini_model(err_msg: &str) -> Option<String> {
+    let marker = "Please update your code to use models/";
+    let idx = err_msg.find(marker)?;
+    let rest = &err_msg[idx + marker.len()..];
+    let candidate: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.')
+        .collect();
+    if candidate.is_empty() {
+        None
+    } else {
+        Some(candidate)
+    }
 }
 
 fn anthropic_endpoint(base_url: &str) -> String {
@@ -196,7 +222,12 @@ async fn send_gemini(
         .build()
         .map_err(|e| AssistantError::InvalidConfig(e.to_string()))?;
 
-    let model = p.effective_model().to_string();
+    let raw_model = p.effective_model();
+    let model = if raw_model.eq_ignore_ascii_case("gemini-2.5-flash-lite") {
+        "gemini-3.5-flash-lite".to_string()
+    } else {
+        raw_model.to_string()
+    };
 
     // Route directly to the Interactions API when the URL or model requires it.
     if should_use_gemini_interactions(raw_base, &model) {
@@ -230,7 +261,7 @@ async fn send_gemini(
 
     let gen_config = GenerateContentConfig {
         system_instruction: Some(Content {
-            role: Some("user".to_string()),
+            role: None,
             parts: Some(vec![Part {
                 text: Some(system_prompt.to_string()),
                 ..Default::default()
@@ -242,7 +273,7 @@ async fn send_gemini(
 
     match client
         .models()
-        .generate_content(&model, contents, Some(gen_config))
+        .generate_content(&model, contents.clone(), Some(gen_config.clone()))
         .await
     {
         Ok(response) => {
@@ -256,7 +287,7 @@ async fn send_gemini(
             Ok(trimmed.to_string())
         }
         Err(err) if err.to_string().contains("Interactions API") => {
-            send_gemini_interactions(
+            match send_gemini_interactions(
                 &client,
                 p.display_name(),
                 &display_base,
@@ -265,11 +296,111 @@ async fn send_gemini(
                 history,
             )
             .await
+            {
+                Ok(text) => Ok(text),
+                Err(e) => {
+                    if let Some(suggested) = extract_suggested_gemini_model(&e.to_string()) {
+                        if suggested != model {
+                            return send_gemini_interactions(
+                                &client,
+                                p.display_name(),
+                                &display_base,
+                                &suggested,
+                                system_prompt,
+                                history,
+                            )
+                            .await;
+                        }
+                    }
+                    Err(e)
+                }
+            }
         }
-        Err(err) => Err(AssistantError::Network(format!(
-            "{err} (base URL: {display_base}, model: {model})"
-        ))),
+        Err(err) => {
+            let msg = err.to_string();
+            if let Some(suggested) = extract_suggested_gemini_model(&msg) {
+                if suggested != model {
+                    if let Ok(resp) = client
+                        .models()
+                        .generate_content(&suggested, contents, Some(gen_config))
+                        .await
+                    {
+                        let text = resp.text().unwrap_or_default();
+                        let trimmed = text.trim();
+                        if !trimmed.is_empty() {
+                            return Ok(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+            Err(AssistantError::Network(format!(
+                "{msg} (base URL: {display_base}, model: {model})"
+            )))
+        }
     }
+}
+
+fn extract_openai_choice_text(json: &Value) -> String {
+    let Some(choice) = json
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+    else {
+        return String::new();
+    };
+    if let Some(content) = choice.pointer("/message/content") {
+        if let Some(s) = content.as_str() {
+            if !s.trim().is_empty() {
+                return s.trim().to_string();
+            }
+        } else if let Some(parts) = content.as_array() {
+            let joined: String = parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("");
+            if !joined.trim().is_empty() {
+                return joined.trim().to_string();
+            }
+        }
+    }
+    if let Some(reasoning) = choice
+        .pointer("/message/reasoning_content")
+        .and_then(Value::as_str)
+    {
+        if !reasoning.trim().is_empty() {
+            return reasoning.trim().to_string();
+        }
+    }
+    if let Some(text) = choice.get("text").and_then(Value::as_str) {
+        if !text.trim().is_empty() {
+            return text.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+async fn post_openai_chat(
+    http: &reqwest::Client,
+    url: &str,
+    api_key: &str,
+    body: &Value,
+) -> Result<Value, AssistantError> {
+    let mut req = http.post(url).header("content-type", "application/json");
+    if !api_key.is_empty() {
+        req = req.bearer_auth(api_key);
+    }
+    if url.contains("openrouter.ai") {
+        req = req
+            .header("HTTP-Referer", "https://orynthia.app")
+            .header("X-Title", "Orynthia");
+    }
+    let resp = req
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| AssistantError::Network(format!("{e} (endpoint: {url})")))?;
+    read_json_response(resp, url).await
 }
 
 async fn send_openai_compatible(
@@ -278,73 +409,65 @@ async fn send_openai_compatible(
     history: &[ChatMessage],
 ) -> Result<String, AssistantError> {
     let p = &config.provider;
-    let api_base = openai_api_base(p.effective_base_url());
+    let url = openai_chat_completions_url(p.effective_base_url());
     let model = p.effective_model().to_string();
-
-    let openai_cfg = OpenAIConfig::new()
-        .with_api_base(&api_base)
-        .with_api_key(p.api_key.trim());
 
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(REQUEST_TIMEOUT_SECS))
         .build()
         .map_err(|e| AssistantError::Network(e.to_string()))?;
 
-    let client = async_openai::Client::with_config(openai_cfg).with_http_client(http);
-
-    let mut messages: Vec<ChatCompletionRequestMessage> = Vec::with_capacity(history.len() + 1);
-    messages.push(
-        ChatCompletionRequestSystemMessageArgs::default()
-            .content(system_prompt)
-            .build()
-            .map_err(|e| AssistantError::InvalidConfig(e.to_string()))?
-            .into(),
-    );
-
+    let mut messages: Vec<Value> = Vec::with_capacity(history.len() + 1);
+    messages.push(json!({
+        "role": "system",
+        "content": system_prompt
+    }));
     for m in history {
-        let msg: ChatCompletionRequestMessage = match m.role {
-            ChatRole::User => ChatCompletionRequestUserMessageArgs::default()
-                .content(m.content.as_str())
-                .build()
-                .map_err(|e| AssistantError::InvalidConfig(e.to_string()))?
-                .into(),
-            ChatRole::Assistant => ChatCompletionRequestAssistantMessageArgs::default()
-                .content(m.content.as_str())
-                .build()
-                .map_err(|e| AssistantError::InvalidConfig(e.to_string()))?
-                .into(),
+        let role = match m.role {
+            ChatRole::User => "user",
+            ChatRole::Assistant => "assistant",
         };
-        messages.push(msg);
+        messages.push(json!({
+            "role": role,
+            "content": m.content
+        }));
     }
 
-    let request = CreateChatCompletionRequestArgs::default()
-        .model(p.effective_model())
-        .messages(messages)
-        .temperature(0.3_f32)
-        .build()
-        .map_err(|e| AssistantError::InvalidConfig(e.to_string()))?;
+    let api_key = if !p.requires_api_key && p.api_key.trim().is_empty() {
+        ""
+    } else {
+        p.api_key.trim()
+    };
 
-    let response = client
-        .chat()
-        .create(request)
-        .await
-        .map_err(|e| {
-            AssistantError::Network(format!("{e} (base URL: {api_base}, model: {model})"))
-        })?;
+    let mut body = json!({
+        "model": model,
+        "messages": messages,
+    });
+    if !is_reasoning_model(&model) {
+        body["temperature"] = json!(0.3);
+    }
 
-    let text = response
-        .choices
-        .first()
-        .and_then(|c| c.message.content.as_deref())
-        .unwrap_or("")
-        .trim();
+    let json = match post_openai_chat(&http, &url, api_key, &body).await {
+        Ok(v) => v,
+        Err(AssistantError::ApiError {
+            status,
+            ref message,
+        }) if status == 400 && message.to_ascii_lowercase().contains("temperature") => {
+            if let Some(obj) = body.as_object_mut() {
+                obj.remove("temperature");
+            }
+            post_openai_chat(&http, &url, api_key, &body).await?
+        }
+        Err(e) => return Err(e),
+    };
 
+    let text = extract_openai_choice_text(&json);
     if text.is_empty() {
         return Err(AssistantError::EmptyResponse(
             p.display_name().to_string(),
         ));
     }
-    Ok(text.to_string())
+    Ok(text)
 }
 
 async fn read_json_response(resp: reqwest::Response, url: &str) -> Result<Value, AssistantError> {
@@ -477,12 +600,16 @@ mod tests {
     #[test]
     fn normalizes_provider_endpoints_without_duplication() {
         assert_eq!(
-            openai_api_base("https://api.openai.com/v1/"),
-            "https://api.openai.com/v1"
+            openai_chat_completions_url("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1/chat/completions"
         );
         assert_eq!(
-            openai_api_base("https://api.openai.com/v1/chat/completions"),
-            "https://api.openai.com/v1"
+            openai_chat_completions_url("https://api.openai.com/v1/chat/completions"),
+            "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_chat_completions_url("https://openrouter.ai/api"),
+            "https://openrouter.ai/api/v1/chat/completions"
         );
         assert_eq!(
             anthropic_endpoint("https://api.anthropic.com/v1/messages"),

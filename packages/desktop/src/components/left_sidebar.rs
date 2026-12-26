@@ -63,6 +63,7 @@ pub fn LeftSidebar() -> Element {
         ContextMenu {
             ContextMenuTrigger { class: "relative flex shrink-0 min-h-0",
                 aside {
+                "data-print-hide": "true",
                 style: "width: {width}px;",
                 class: "shrink-0 border-r border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
             // Panel body
@@ -812,6 +813,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                         ContextMenuTrigger { class: "w-full",
                             div {
                                 style: "padding-left: {indent_px + 14}px;",
+                                "data-active-nav": if is_active { "true" } else { "false" },
                                 onmousedown: move |e| {
                                     if e.data().trigger_button() == Some(MouseButton::Primary) {
                                         let c = e.client_coordinates();
@@ -898,11 +900,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             ContextMenuItem {
                                 class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
                                 onclick: move |_| {
-                                    if let Ok(json_p) = serde_json::to_string(&rel_copy_str) {
-                                        let _ = document::eval(&format!(
-                                            "navigator.clipboard && navigator.clipboard.writeText({json_p});"
-                                        ));
-                                    }
+                                    WorkspaceState::copy_to_clipboard(&rel_copy_str);
                                     state.notify("Copied relative path");
                                 },
                                 LinkIcon { size: 15, class: "text-muted-foreground shrink-0" }
@@ -911,11 +909,7 @@ fn VaultTreeItem(node: VaultNode, depth: usize) -> Element {
                             ContextMenuItem {
                                 class: "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md cursor-pointer",
                                 onclick: move |_| {
-                                    if let Ok(json_p) = serde_json::to_string(&full_copy_str) {
-                                        let _ = document::eval(&format!(
-                                            "navigator.clipboard && navigator.clipboard.writeText({json_p});"
-                                        ));
-                                    }
+                                    WorkspaceState::copy_to_clipboard(&full_copy_str);
                                     state.notify("Copied full path");
                                 },
                                 CopyIcon { size: 15, class: "text-muted-foreground shrink-0" }

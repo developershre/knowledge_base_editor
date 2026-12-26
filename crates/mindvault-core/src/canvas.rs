@@ -39,6 +39,46 @@ impl Vec2 {
     pub fn distance(self, other: Self) -> f64 {
         self.sub(other).length()
     }
+
+    #[inline]
+    pub fn dot(self, other: Self) -> f64 {
+        self.x * other.x + self.y * other.y
+    }
+
+    #[inline]
+    pub fn lerp(self, other: Self, t: f64) -> Self {
+        Self::new(
+            self.x + (other.x - self.x) * t,
+            self.y + (other.y - self.y) * t,
+        )
+    }
+
+    #[inline]
+    pub fn normalize(self) -> Self {
+        let len = self.length();
+        if len > 1e-9 {
+            self.scale(1.0 / len)
+        } else {
+            Self::default()
+        }
+    }
+
+    /// Snap the vector from `origin` to `self` to the nearest 45-degree angle.
+    #[inline]
+    pub fn snap_angle_45(self, origin: Self) -> Self {
+        let delta = self.sub(origin);
+        let len = delta.length();
+        if len < 1e-6 {
+            return self;
+        }
+        let angle = delta.y.atan2(delta.x);
+        let step = std::f64::consts::FRAC_PI_4;
+        let snapped = (angle / step).round() * step;
+        Self::new(
+            origin.x + len * snapped.cos(),
+            origin.y + len * snapped.sin(),
+        )
+    }
 }
 
 /// Axis-aligned bounding box for viewport frustum culling and hit-testing.
@@ -67,6 +107,27 @@ impl Rect {
             && self.x + self.w > other.x
             && self.y < other.y + other.h
             && self.y + self.h > other.y
+    }
+
+    #[inline]
+    pub fn from_points(a: Vec2, b: Vec2) -> Self {
+        let x = a.x.min(b.x);
+        let y = a.y.min(b.y);
+        Self::new(x, y, (b.x - a.x).abs(), (b.y - a.y).abs())
+    }
+
+    #[inline]
+    pub fn union(self, other: Self) -> Self {
+        let x1 = self.x.min(other.x);
+        let y1 = self.y.min(other.y);
+        let x2 = (self.x + self.w).max(other.x + other.w);
+        let y2 = (self.y + self.h).max(other.y + other.h);
+        Self::new(x1, y1, (x2 - x1).max(0.0), (y2 - y1).max(0.0))
+    }
+
+    #[inline]
+    pub fn center(self) -> Vec2 {
+        Vec2::new(self.x + self.w * 0.5, self.y + self.h * 0.5)
     }
 }
 
@@ -132,16 +193,35 @@ pub enum VectorShape {
     Rectangle,
     Ellipse,
     Diamond,
+    Hexagon,
+    Pill,
 }
 
 /// Kind of node on the canvas.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CanvasNodeKind {
     Text { text: String },
+    Frame { title: String },
+    Section { title: String },
+    Code {
+        code: String,
+        #[serde(default = "default_code_lang")]
+        language: String,
+    },
     Shape { shape: VectorShape, label: String },
+    Path {
+        /// Normalized points relative to `(node.x, node.y)` in `[0.0, 1.0]` of `(node.width, node.height)`.
+        points: Vec<Vec2>,
+        #[serde(default)]
+        closed: bool,
+    },
     Image { src: String },
     File { file: String },
+}
+
+fn default_code_lang() -> String {
+    "rust".to_string()
 }
 
 const fn default_border_width() -> f64 {
@@ -190,6 +270,8 @@ pub struct CanvasNode {
     pub font_size: f64,
     #[serde(default = "default_opacity")]
     pub opacity: f64,
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl CanvasNode {
@@ -198,6 +280,9 @@ impl CanvasNode {
             kind,
             CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. }
         );
+        let is_path = matches!(kind, CanvasNodeKind::Path { .. });
+        let is_section = matches!(kind, CanvasNodeKind::Section { .. });
+        let is_code = matches!(kind, CanvasNodeKind::Code { .. });
         Self {
             id,
             kind,
@@ -206,21 +291,111 @@ impl CanvasNode {
             width,
             height,
             color: CanvasColor::Default,
-            fill_color: if is_frameless {
+            fill_color: if is_frameless || is_path {
                 Some("transparent".to_string())
+            } else if is_section {
+                Some("rgba(99, 102, 241, 0.06)".to_string())
+            } else if is_code {
+                Some("#0d1117".to_string())
             } else {
                 None
             },
             border_color: if is_frameless {
                 Some("transparent".to_string())
+            } else if is_section {
+                Some("#6366f1".to_string())
+            } else if is_code {
+                Some("#30363d".to_string())
             } else {
                 None
             },
-            border_width: if is_frameless { 0.0 } else { 1.5 },
-            border_radius: None,
-            text_color: None,
-            font_size: 13.0,
+            border_width: if is_frameless {
+                0.0
+            } else if is_path {
+                2.5
+            } else {
+                1.5
+            },
+            border_radius: if is_section {
+                Some(14.0)
+            } else if is_code {
+                Some(10.0)
+            } else {
+                None
+            },
+            text_color: if is_code {
+                Some("#e6edf3".to_string())
+            } else {
+                None
+            },
+            font_size: if is_code { 12.0 } else { 13.0 },
             opacity: 1.0,
+            locked: false,
+        }
+    }
+
+    /// Create a freehand vector path node from world-space points, simplifying & normalizing to its bounding box.
+    pub fn from_freehand_points(id: String, world_points: &[Vec2], closed: bool) -> Option<Self> {
+        if world_points.len() < 2 {
+            return None;
+        }
+        let simplified = simplify_polyline(world_points, 1.5);
+        let mut min_x = f64::MAX;
+        let mut min_y = f64::MAX;
+        let mut max_x = f64::MIN;
+        let mut max_y = f64::MIN;
+        for p in &simplified {
+            min_x = min_x.min(p.x);
+            min_y = min_y.min(p.y);
+            max_x = max_x.max(p.x);
+            max_y = max_y.max(p.y);
+        }
+        let w = (max_x - min_x).max(16.0);
+        let h = (max_y - min_y).max(16.0);
+        let norm_points = simplified
+            .into_iter()
+            .map(|p| Vec2::new((p.x - min_x) / w, (p.y - min_y) / h))
+            .collect();
+        Some(Self::new(
+            id,
+            CanvasNodeKind::Path {
+                points: norm_points,
+                closed,
+            },
+            min_x,
+            min_y,
+            w,
+            h,
+        ))
+    }
+
+    /// Shape-aware hit testing in world coordinates.
+    pub fn contains_point(&self, p: Vec2) -> bool {
+        if !self.bounds().contains_point(p) {
+            return false;
+        }
+        match &self.kind {
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Ellipse,
+                ..
+            } => {
+                let rx = (self.width * 0.5).max(1.0);
+                let ry = (self.height * 0.5).max(1.0);
+                let dx = (p.x - (self.x + rx)) / rx;
+                let dy = (p.y - (self.y + ry)) / ry;
+                dx * dx + dy * dy <= 1.0
+            }
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Diamond,
+                ..
+            } => {
+                let rx = (self.width * 0.5).max(1.0);
+                let ry = (self.height * 0.5).max(1.0);
+                let dx = (p.x - (self.x + rx)).abs() / rx;
+                let dy = (p.y - (self.y + ry)).abs() / ry;
+                dx + dy <= 1.0
+            }
+            _ => true,
         }
     }
 
@@ -237,8 +412,10 @@ impl CanvasNode {
     pub fn title_or_text(&self) -> &str {
         match &self.kind {
             CanvasNodeKind::Text { text } => text,
+            CanvasNodeKind::Frame { title } | CanvasNodeKind::Section { title } => title,
+            CanvasNodeKind::Code { code, .. } => code,
             CanvasNodeKind::Shape { label, .. } => label,
-            CanvasNodeKind::Image { .. } => "",
+            CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. } => "",
             CanvasNodeKind::File { file } => file,
         }
     }
@@ -246,8 +423,10 @@ impl CanvasNode {
     pub fn set_text(&mut self, value: String) {
         match &mut self.kind {
             CanvasNodeKind::Text { text } => *text = value,
+            CanvasNodeKind::Frame { title } | CanvasNodeKind::Section { title } => *title = value,
+            CanvasNodeKind::Code { code, .. } => *code = value,
             CanvasNodeKind::Shape { label, .. } => *label = value,
-            CanvasNodeKind::Image { .. } => {}
+            CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. } => {}
             CanvasNodeKind::File { file } => *file = value,
         }
     }
@@ -316,6 +495,7 @@ pub enum EdgeStyle {
     #[default]
     Curved,
     Straight,
+    Orthogonal,
 }
 
 /// Arrowhead configuration for a vector connector.
@@ -449,12 +629,43 @@ impl CanvasDocument {
             .collect()
     }
 
-    /// Hit-test the topmost node at `world_pos` (reverse z-order).
+    /// Hit-test the topmost node at `world_pos` (reverse z-order) using shape-aware geometry.
     pub fn hit_test_node(&self, world_pos: Vec2) -> Option<&CanvasNode> {
-        self.nodes
-            .iter()
-            .rev()
-            .find(|n| n.bounds().contains_point(world_pos))
+        self.nodes.iter().rev().find(|n| n.contains_point(world_pos))
+    }
+
+    /// Find the closest anchor port on a given node to `world_pos`.
+    pub fn nearest_anchor(&self, node_id: &str, world_pos: Vec2) -> Option<(EdgeSide, Vec2)> {
+        let node = self.node_by_id(node_id)?;
+        let sides = [
+            EdgeSide::Top,
+            EdgeSide::Right,
+            EdgeSide::Bottom,
+            EdgeSide::Left,
+        ];
+        sides
+            .into_iter()
+            .map(|side| {
+                let pt = node.anchor(side);
+                (side, pt, pt.distance(world_pos))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(side, pt, _)| (side, pt))
+    }
+
+    /// Compute the combined bounding box of a set of node IDs.
+    pub fn bounds_of_nodes(&self, ids: &[String]) -> Option<Rect> {
+        let mut acc: Option<Rect> = None;
+        for node in &self.nodes {
+            if ids.iter().any(|id| id == &node.id) {
+                let b = node.bounds();
+                acc = Some(match acc {
+                    Some(cur) => cur.union(b),
+                    None => b,
+                });
+            }
+        }
+        acc
     }
 
     /// Find node by ID.
@@ -508,7 +719,79 @@ pub fn cubic_bezier_edge_path(
     (path, mid)
 }
 
-/// Compute an SVG path (`M ... L ...` or `M ... C ...`) for any connected or freehand edge.
+/// Ramer-Douglas-Peucker polyline simplification for clean vector freehand strokes.
+pub fn simplify_polyline(points: &[Vec2], epsilon: f64) -> Vec<Vec2> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let first = points[0];
+    let last = points[points.len() - 1];
+    let mut max_dist = 0.0;
+    let mut index = 0;
+
+    for (i, &p) in points.iter().enumerate().skip(1).take(points.len() - 2) {
+        let d = perpendicular_distance(p, first, last);
+        if d > max_dist {
+            max_dist = d;
+            index = i;
+        }
+    }
+
+    if max_dist > epsilon {
+        let mut left = simplify_polyline(&points[..=index], epsilon);
+        let right = simplify_polyline(&points[index..], epsilon);
+        left.pop();
+        left.extend(right);
+        left
+    } else {
+        vec![first, last]
+    }
+}
+
+fn perpendicular_distance(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b.sub(a);
+    let len_sq = ab.dot(ab);
+    if len_sq < 1e-9 {
+        return p.distance(a);
+    }
+    let t = (p.sub(a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    let proj = a.add(ab.scale(t));
+    p.distance(proj)
+}
+
+/// Convert a polyline into a smooth SVG quadratic Bézier path (`M ... Q ...`).
+pub fn smooth_svg_path(points: &[Vec2], closed: bool) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    if points.len() == 1 {
+        return format!("M {:.1} {:.1}", points[0].x, points[0].y);
+    }
+    if points.len() == 2 {
+        let suffix = if closed { " Z" } else { "" };
+        return format!(
+            "M {:.1} {:.1} L {:.1} {:.1}{suffix}",
+            points[0].x, points[0].y, points[1].x, points[1].y
+        );
+    }
+
+    let mut d = format!("M {:.1} {:.1}", points[0].x, points[0].y);
+    for i in 1..points.len() - 1 {
+        let mid = points[i].lerp(points[i + 1], 0.5);
+        d.push_str(&format!(
+            " Q {:.1} {:.1}, {:.1} {:.1}",
+            points[i].x, points[i].y, mid.x, mid.y
+        ));
+    }
+    let last = points[points.len() - 1];
+    d.push_str(&format!(" L {:.1} {:.1}", last.x, last.y));
+    if closed {
+        d.push_str(" Z");
+    }
+    d
+}
+
+/// Compute an SVG path (`M ... L ...`, `M ... C ...`, or orthogonal elbow) for any connected or freehand edge.
 pub fn edge_svg_path(doc: &CanvasDocument, edge: &CanvasEdge) -> Option<(String, Vec2)> {
     let from_node = if edge.from_node.is_empty() {
         None
@@ -530,6 +813,37 @@ pub fn edge_svg_path(doc: &CanvasDocument, edge: &CanvasEdge) -> Option<(String,
     match edge.edge_style {
         EdgeStyle::Straight => {
             let path = format!("M {:.1} {:.1} L {:.1} {:.1}", p0.x, p0.y, p3.x, p3.y);
+            Some((path, mid))
+        }
+        EdgeStyle::Orthogonal => {
+            let path = match (edge.from_side, edge.to_side) {
+                (EdgeSide::Left | EdgeSide::Right, EdgeSide::Left | EdgeSide::Right) => {
+                    let mx = (p0.x + p3.x) * 0.5;
+                    format!(
+                        "M {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1}",
+                        p0.x, p0.y, mx, p0.y, mx, p3.y, p3.x, p3.y
+                    )
+                }
+                (EdgeSide::Top | EdgeSide::Bottom, EdgeSide::Top | EdgeSide::Bottom) => {
+                    let my = (p0.y + p3.y) * 0.5;
+                    format!(
+                        "M {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1}",
+                        p0.x, p0.y, p0.x, my, p3.x, my, p3.x, p3.y
+                    )
+                }
+                (EdgeSide::Left | EdgeSide::Right, EdgeSide::Top | EdgeSide::Bottom) => {
+                    format!(
+                        "M {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1}",
+                        p0.x, p0.y, p3.x, p0.y, p3.x, p3.y
+                    )
+                }
+                (EdgeSide::Top | EdgeSide::Bottom, EdgeSide::Left | EdgeSide::Right) => {
+                    format!(
+                        "M {:.1} {:.1} L {:.1} {:.1} L {:.1} {:.1}",
+                        p0.x, p0.y, p0.x, p3.y, p3.x, p3.y
+                    )
+                }
+            };
             Some((path, mid))
         }
         EdgeStyle::Curved => {
@@ -655,5 +969,74 @@ mod tests {
         assert_eq!(parsed.edges.len(), 2);
         assert_eq!(parsed.nodes[1].border_width, 3.0);
         assert_eq!(parsed.edges[1].arrow_kind, ArrowKind::None);
+    }
+
+    #[test]
+    fn shape_hit_testing_and_orthogonal_routing() {
+        let mut doc = CanvasDocument::default();
+        let ellipse = CanvasNode::new(
+            "el".into(),
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Ellipse,
+                label: "O".into(),
+            },
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+        );
+        let diamond = CanvasNode::new(
+            "dm".into(),
+            CanvasNodeKind::Shape {
+                shape: VectorShape::Diamond,
+                label: "D".into(),
+            },
+            200.0,
+            0.0,
+            100.0,
+            100.0,
+        );
+        // Corner of ellipse (2, 2) is inside bounding box but outside ellipse
+        assert!(!ellipse.contains_point(Vec2::new(2.0, 2.0)));
+        assert!(ellipse.contains_point(Vec2::new(50.0, 50.0)));
+        // Corner of diamond (205, 5) is outside diamond
+        assert!(!diamond.contains_point(Vec2::new(205.0, 5.0)));
+        assert!(diamond.contains_point(Vec2::new(250.0, 50.0)));
+
+        doc.nodes.push(ellipse);
+        doc.nodes.push(diamond);
+        let edge = CanvasEdge::new_connected(
+            "e_ortho".into(),
+            "el".into(),
+            EdgeSide::Right,
+            "dm".into(),
+            EdgeSide::Left,
+            ArrowKind::End,
+            EdgeStyle::Orthogonal,
+        );
+        let (path, _) = edge_svg_path(&doc, &edge).expect("orthogonal path");
+        assert!(path.contains(" L "));
+        assert!(!path.contains(" C "));
+    }
+
+    #[test]
+    fn freehand_simplification_and_smooth_path() {
+        let pts = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(10.0, 0.2),
+            Vec2::new(20.0, 0.0),
+            Vec2::new(50.0, 40.0),
+            Vec2::new(100.0, 80.0),
+        ];
+        let node = CanvasNode::from_freehand_points("p1".into(), &pts, false).expect("freehand");
+        assert_eq!(node.width, 100.0);
+        assert_eq!(node.height, 80.0);
+        if let CanvasNodeKind::Path { points, .. } = &node.kind {
+            assert!(points.len() >= 2 && points.len() <= pts.len());
+            let svg = smooth_svg_path(points, false);
+            assert!(svg.starts_with("M "));
+        } else {
+            panic!("expected Path node");
+        }
     }
 }

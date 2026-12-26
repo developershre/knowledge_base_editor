@@ -1402,7 +1402,7 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                                 ai_editing_id.set(None);
                                                                 ai_form_name.set(String::new());
                                                                 ai_form_protocol.set(ApiProtocol::OpenAiCompatible);
-                                                                ai_form_base_url.set(String::new());
+                                                                ai_form_base_url.set(ApiProtocol::OpenAiCompatible.base_url_placeholder().to_string());
                                                                 ai_form_model.set(String::new());
                                                                 ai_form_api_key.set(String::new());
                                                                 ai_form_requires_key.set(true);
@@ -1538,6 +1538,34 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                             }
                                                         }
 
+                                                        div { class: "space-y-1.5",
+                                                            div { class: "text-xs font-medium text-foreground", "Quick Presets" }
+                                                            div { class: "flex items-center gap-1.5 flex-wrap",
+                                                                for (pname, pproto, purl, pmodel, preq_key) in [
+                                                                    ("OpenAI", ApiProtocol::OpenAiCompatible, "https://api.openai.com/v1", "gpt-4o-mini", true),
+                                                                    ("OpenRouter", ApiProtocol::OpenAiCompatible, "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true),
+                                                                    ("Gemini", ApiProtocol::Gemini, "https://generativelanguage.googleapis.com/v1beta", "gemini-3.5-flash-lite", true),
+                                                                    ("Anthropic", ApiProtocol::Anthropic, "https://api.anthropic.com/v1", "claude-sonnet-4-20250514", true),
+                                                                    ("Local Ollama", ApiProtocol::OpenAiCompatible, "http://localhost:11434/v1", "llama3.2", false),
+                                                                ] {
+                                                                    Button {
+                                                                        variant: ButtonVariant::Secondary,
+                                                                        size: ButtonSize::Sm,
+                                                                        class: "h-7 px-2.5 text-xs",
+                                                                        onclick: move |_| {
+                                                                            ai_form_name.set(pname.to_string());
+                                                                            ai_form_protocol.set(pproto);
+                                                                            ai_form_base_url.set(purl.to_string());
+                                                                            ai_form_model.set(pmodel.to_string());
+                                                                            ai_form_requires_key.set(preq_key);
+                                                                            ai_form_error.set(None);
+                                                                        },
+                                                                        "{pname}"
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
                                                         div { class: "space-y-1",
                                                             div { class: "text-xs font-medium text-foreground", "Display Name" }
                                                             Input {
@@ -1556,7 +1584,17 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                                         variant: if ai_form_protocol() == proto { ButtonVariant::Primary } else { ButtonVariant::Outline },
                                                                         size: ButtonSize::Sm,
                                                                         class: "h-7 px-2.5 text-xs",
-                                                                        onclick: move |_| ai_form_protocol.set(proto),
+                                                                        onclick: move |_| {
+                                                                            let cur_url = ai_form_base_url().trim().to_string();
+                                                                            let is_default_url = cur_url.is_empty()
+                                                                                || ApiProtocol::ALL
+                                                                                    .iter()
+                                                                                    .any(|p| p.base_url_placeholder() == cur_url);
+                                                                            if is_default_url {
+                                                                                ai_form_base_url.set(proto.base_url_placeholder().to_string());
+                                                                            }
+                                                                            ai_form_protocol.set(proto);
+                                                                        },
                                                                         "{proto.label()}"
                                                                     }
                                                                 }
@@ -1630,19 +1668,18 @@ pub fn SettingsWindow(props: SettingsWindowProps) -> Element {
                                                                 size: ButtonSize::Sm,
                                                                 class: "h-7 px-3 text-xs",
                                                                 onclick: move |_| {
-                                                                    let name = ai_form_name().trim().to_string();
-                                                                    let base_url = ai_form_base_url().trim().trim_end_matches('/').to_string();
+                                                                    let proto = ai_form_protocol();
+                                                                    let name = {
+                                                                        let raw = ai_form_name().trim().to_string();
+                                                                        if raw.is_empty() { proto.label().to_string() } else { raw }
+                                                                    };
+                                                                    let base_url = {
+                                                                        let raw = ai_form_base_url().trim().trim_end_matches('/').to_string();
+                                                                        if raw.is_empty() { proto.base_url_placeholder().to_string() } else { raw }
+                                                                    };
                                                                     let model = ai_form_model().trim().to_string();
                                                                     let api_key = ai_form_api_key().trim().to_string();
                                                                     let requires_api_key = ai_form_requires_key();
-                                                                    if name.is_empty() {
-                                                                        ai_form_error.set(Some("Enter a display name for this provider.".to_string()));
-                                                                        return;
-                                                                    }
-                                                                    if base_url.is_empty() {
-                                                                        ai_form_error.set(Some("Enter the provider base URL.".to_string()));
-                                                                        return;
-                                                                    }
                                                                     if model.is_empty() {
                                                                         ai_form_error.set(Some("Enter the model name to use.".to_string()));
                                                                         return;

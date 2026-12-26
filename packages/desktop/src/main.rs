@@ -611,7 +611,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         if (state.active_page)() == state::ActivePage::Assistant {
                             state.active_page.set(state::ActivePage::Workspace);
                         } else {
-                            state.active_page.set(state::ActivePage::Assistant);
+                            state.open_assistant_tab();
                         }
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {

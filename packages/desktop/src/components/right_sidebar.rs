@@ -6,7 +6,7 @@ use ui::components::ui::context_menu::{
     ContextMenuTrigger,
 };
 use ui::components::ui::scroll_area::{ScrollArea, ScrollAreaOrientation, ScrollAreaViewport};
-use ui::icons::{LinkIcon, LinkOutIcon, ListTreeIcon, NetworkIcon, SparklesIcon, TagIcon};
+use ui::icons::NetworkIcon;
 
 use crate::components::AssistantChat;
 use crate::state::{RightPanel, WorkspaceState};
@@ -55,71 +55,11 @@ pub fn RightSidebar() -> Element {
             }
 
             aside {
+                "data-print-hide": "true",
                 style: "width: {width}px;",
                 class: "shrink-0 border-l border-sidebar-border bg-sidebar text-sidebar-foreground flex flex-col min-h-0 select-none",
 
-                // Icon-only panel selector tabs (Obsidian right-panel style)
-                div { class: "h-10 px-2.5 border-b border-sidebar-border flex items-center gap-1.5",
-                    if (state.plugin_backlinks)() {
-                        button {
-                            r#type: "button",
-                            title: "Backlinks",
-                            class: if active == RightPanel::Backlinks {
-                                "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
-                            } else {
-                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                            },
-                            onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
-                            LinkIcon { size: 16 }
-                        }
-                    }
-                    button {
-                        r#type: "button",
-                        title: "Outgoing Links",
-                        class: if active == RightPanel::Outgoing {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                        },
-                        onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
-                        LinkOutIcon { size: 16 }
-                    }
-                    button {
-                        r#type: "button",
-                        title: "Tags & Properties",
-                        class: if active == RightPanel::Properties {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                        },
-                        onclick: move |_| state.right_panel.set(RightPanel::Properties),
-                        TagIcon { size: 16 }
-                    }
-                    button {
-                        r#type: "button",
-                        title: "Document Outline",
-                        class: if active == RightPanel::Outline {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-sidebar-accent-foreground"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                        },
-                        onclick: move |_| state.right_panel.set(RightPanel::Outline),
-                        ListTreeIcon { size: 16 }
-                    }
-                    button {
-                        r#type: "button",
-                        title: "AI Assistant",
-                        class: if active == RightPanel::Assistant {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-sidebar-accent text-primary"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
-                        },
-                        onclick: move |_| state.right_panel.set(RightPanel::Assistant),
-                        SparklesIcon { size: 16 }
-                    }
-                }
-
-                // Panel body
+                // Panel body (panel selector tabs live in the titlebar)
                 if active == RightPanel::Assistant {
                     AssistantChat { compact: true }
                 } else if active_note.is_none() {

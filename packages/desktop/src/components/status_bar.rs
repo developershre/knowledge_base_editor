@@ -27,7 +27,9 @@ pub fn StatusBar() -> Element {
     let dirty = (state.is_dirty)();
 
     rsx! {
-        footer { class: "h-7 shrink-0 border-t border-border/60 bg-background px-3.5 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
+        footer {
+            "data-print-hide": "true",
+            class: "h-7 shrink-0 border-t border-border/60 bg-background px-3.5 flex items-center justify-between text-[11px] text-muted-foreground/80 select-none",
             div { class: "flex items-center gap-4",
                 span { class: "font-medium text-foreground/80", "Orynthia · {page_label}" }
                 if let Some(msg) = (state.status_message)() {

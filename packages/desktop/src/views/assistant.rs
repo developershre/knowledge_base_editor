@@ -102,7 +102,7 @@ pub fn AssistantView() -> Element {
                             span { class: "whitespace-nowrap", "{title}" }
                             span { class: "text-[11px] text-primary whitespace-nowrap", "Setup" }
                         }
-                    } else if providers.len() > 1 {
+                    } else if !providers.is_empty() {
                         ProviderSelect { class: "max-w-56" }
                     }
 

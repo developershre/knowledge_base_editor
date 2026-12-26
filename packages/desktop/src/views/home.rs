@@ -68,7 +68,9 @@ pub fn Home() -> Element {
                         div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
                             div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
                                 // Obsidian-style slim view header
-                        div { class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
+                        div {
+                            "data-print-hide": "true",
+                            class: "h-10 shrink-0 px-3.5 flex items-center justify-between text-xs select-none",
                             div { class: "flex items-center gap-2 text-muted-foreground min-w-0",
                                 div { class: "flex items-center gap-0.5",
                                     button {
@@ -157,36 +159,55 @@ pub fn Home() -> Element {
                                             // View & Find
                                             button {
                                                 r#type: "button",
-                                                class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                class: if mode == EditorMode::Hybrid {
+                                                    "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left bg-accent/60 text-foreground cursor-pointer"
+                                                } else {
+                                                    "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer"
+                                                },
                                                 onclick: move |_| {
                                                     note_menu_open.set(false);
+                                                    state.commit_block_edit();
                                                     state.editor_mode.set(EditorMode::Hybrid);
                                                 },
-                                                BookOpenIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                "{tr.read}"
+                                                span { class: "flex items-center gap-2.5",
+                                                    BookOpenIcon { size: 14, class: if mode == EditorMode::Hybrid { "text-primary shrink-0" } else { "text-muted-foreground shrink-0" } }
+                                                    "{tr.read}"
+                                                }
                                             }
                                             if editable {
                                                 button {
                                                     r#type: "button",
-                                                    class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                    class: if mode == EditorMode::Source {
+                                                        "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left bg-accent/60 text-foreground cursor-pointer"
+                                                    } else {
+                                                        "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer"
+                                                    },
                                                     onclick: move |_| {
                                                         note_menu_open.set(false);
                                                         state.commit_block_edit();
                                                         state.editor_mode.set(EditorMode::Source);
                                                     },
-                                                    CodeIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                    "{tr.source}"
+                                                    span { class: "flex items-center gap-2.5",
+                                                        CodeIcon { size: 14, class: if mode == EditorMode::Source { "text-primary shrink-0" } else { "text-muted-foreground shrink-0" } }
+                                                        "{tr.source}"
+                                                    }
                                                 }
                                                 button {
                                                     r#type: "button",
-                                                    class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                    class: if mode == EditorMode::Split {
+                                                        "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left bg-accent/60 text-foreground cursor-pointer"
+                                                    } else {
+                                                        "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer"
+                                                    },
                                                     onclick: move |_| {
                                                         note_menu_open.set(false);
                                                         state.commit_block_edit();
                                                         state.editor_mode.set(EditorMode::Split);
                                                     },
-                                                    ColumnsIcon { size: 14, class: "text-muted-foreground shrink-0" }
-                                                    "{tr.split_view}"
+                                                    span { class: "flex items-center gap-2.5",
+                                                        ColumnsIcon { size: 14, class: if mode == EditorMode::Split { "text-primary shrink-0" } else { "text-muted-foreground shrink-0" } }
+                                                        "{tr.split_view}"
+                                                    }
                                                 }
                                             }
                                             button {
@@ -194,6 +215,7 @@ pub fn Home() -> Element {
                                                 class: "w-full flex items-center justify-between rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                 onclick: move |_| {
                                                     note_menu_open.set(false);
+                                                    state.find_in_note_index.set(0);
                                                     state.find_in_note_open.set(true);
                                                 },
                                                 span { class: "flex items-center gap-2.5",
@@ -228,10 +250,23 @@ pub fn Home() -> Element {
                                                     class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                     onclick: move |_| {
                                                         note_menu_open.set(false);
-                                                        let current = (state.active_note_content)();
-                                                        if !current.starts_with("---\n") && !current.starts_with("---\r\n") {
-                                                            state.active_note_content.set(format!("---\ntags:\n---\n{current}"));
-                                                            state.is_dirty.set(true);
+                                                        if (state.editor_mode)() == EditorMode::Source {
+                                                            let current = (state.active_note_content)();
+                                                            if !current.starts_with("---\n") && !current.starts_with("---\r\n") {
+                                                                state.active_note_content.set(format!("---\ntags:\n---\n{current}"));
+                                                                state.is_dirty.set(true);
+                                                            } else if let Some(end_idx) = current[4..].find("\n---") {
+                                                                let insert_at = 4 + end_idx;
+                                                                let mut updated = String::with_capacity(current.len() + 12);
+                                                                updated.push_str(&current[..insert_at]);
+                                                                updated.push_str("\nproperty: ");
+                                                                updated.push_str(&current[insert_at..]);
+                                                                state.active_note_content.set(updated);
+                                                                state.is_dirty.set(true);
+                                                            }
+                                                        } else {
+                                                            let next = (state.trigger_add_property)().wrapping_add(1);
+                                                            state.trigger_add_property.set(next);
                                                         }
                                                     },
                                                     PlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
@@ -243,7 +278,7 @@ pub fn Home() -> Element {
                                                 class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                 onclick: move |_| {
                                                     note_menu_open.set(false);
-                                                    let _ = document::eval("window.print();");
+                                                    let _ = document::eval("requestAnimationFrame(() => window.print());");
                                                 },
                                                 FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                 "{tr.export_pdf}"
@@ -266,11 +301,7 @@ pub fn Home() -> Element {
                                                         class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                         onclick: move |_| {
                                                             note_menu_open.set(false);
-                                                            if let Ok(json_path) = serde_json::to_string(&copy_for_btn) {
-                                                                let _ = document::eval(&format!(
-                                                                    "navigator.clipboard && navigator.clipboard.writeText({json_path});"
-                                                                ));
-                                                            }
+                                                            WorkspaceState::copy_to_clipboard(&copy_for_btn);
                                                             state.notify("Copied file path");
                                                         },
                                                         CopyIcon { size: 14, class: "text-muted-foreground shrink-0" }
@@ -336,7 +367,7 @@ pub fn Home() -> Element {
                                                         class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
                                                         onclick: move |_| {
                                                             note_menu_open.set(false);
-                                                            let _ = document::eval("document.querySelector('input[title=\"Edit title to rename file\"]')?.focus();");
+                                                            let _ = document::eval("requestAnimationFrame(() => { const el = document.querySelector('input[title=\"Edit title to rename file\"]'); if (el) { el.focus(); el.select(); } });");
                                                         },
                                                         PencilIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                         "{tr.rename}"
@@ -381,9 +412,20 @@ pub fn Home() -> Element {
                                             .matches(&q.trim().to_ascii_lowercase())
                                             .count()
                                     };
+                                    let cur_idx = if matches == 0 {
+                                        0
+                                    } else {
+                                        (state.find_in_note_index)() % matches
+                                    };
+                                    let display_idx = if matches == 0 { 0 } else { cur_idx + 1 };
+                                    let q_enter = q.clone();
+                                    let q_prev = q.clone();
+                                    let q_next = q.clone();
                                     rsx! {
-                                        div { class: "h-9 shrink-0 px-4 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2 text-xs",
-                                            div { class: "flex items-center gap-2 flex-1 max-w-sm",
+                                        div {
+                                            "data-print-hide": "true",
+                                            class: "h-9 shrink-0 px-4 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2 text-xs",
+                                            div { class: "flex items-center gap-2 flex-1 max-w-md",
                                                 SearchIcon { size: 13, class: "text-muted-foreground shrink-0" }
                                                 Input {
                                                     size: InputSize::Sm,
@@ -396,16 +438,56 @@ pub fn Home() -> Element {
                                                     },
                                                     class: "flex-1 h-7 px-1.5 text-xs",
                                                     value: q.clone(),
-                                                    on_value_change: move |val| state.find_in_note_query.set(val),
+                                                    on_value_change: move |val: String| {
+                                                        state.find_in_note_index.set(0);
+                                                        focus_find_match(0, &val, true);
+                                                        state.find_in_note_query.set(val);
+                                                    },
                                                     onkeydown: move |e: KeyboardEvent| {
                                                         if e.key() == Key::Escape {
                                                             state.find_in_note_open.set(false);
+                                                        } else if e.key() == Key::Enter && matches > 0 {
+                                                            let next_idx = if e.modifiers().shift() {
+                                                                (cur_idx + matches - 1) % matches
+                                                            } else {
+                                                                (cur_idx + 1) % matches
+                                                            };
+                                                            state.find_in_note_index.set(next_idx);
+                                                            focus_find_match(next_idx, &q_enter, !e.modifiers().shift());
                                                         }
                                                     },
                                                 }
                                                 if !q.is_empty() {
-                                                    span { class: "text-[11px] text-muted-foreground shrink-0",
-                                                        "{matches} matches"
+                                                    span { class: "text-[11px] text-muted-foreground tabular-nums shrink-0",
+                                                        "{display_idx}/{matches}"
+                                                    }
+                                                }
+                                                if matches > 0 {
+                                                    div { class: "flex items-center gap-0.5 shrink-0",
+                                                        Button {
+                                                            variant: ButtonVariant::Ghost,
+                                                            size: ButtonSize::IconSm,
+                                                            title: "Previous match (Shift+Enter)",
+                                                            class: "h-6 w-6 text-muted-foreground hover:text-foreground",
+                                                            onclick: move |_| {
+                                                                let prev_idx = (cur_idx + matches - 1) % matches;
+                                                                state.find_in_note_index.set(prev_idx);
+                                                                focus_find_match(prev_idx, &q_prev, false);
+                                                            },
+                                                            ArrowLeftIcon { size: 12 }
+                                                        }
+                                                        Button {
+                                                            variant: ButtonVariant::Ghost,
+                                                            size: ButtonSize::IconSm,
+                                                            title: "Next match (Enter)",
+                                                            class: "h-6 w-6 text-muted-foreground hover:text-foreground",
+                                                            onclick: move |_| {
+                                                                let next_idx = (cur_idx + 1) % matches;
+                                                                state.find_in_note_index.set(next_idx);
+                                                                focus_find_match(next_idx, &q_next, true);
+                                                            },
+                                                            ArrowRightIcon { size: 12 }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -528,6 +610,27 @@ pub fn Home() -> Element {
                         }
                     }
                     ContextMenuSeparator {}
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("cut"),
+                        "Cut"
+                        ContextMenuShortcut { "Ctrl+X" }
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("copy"),
+                        "Copy"
+                        ContextMenuShortcut { "Ctrl+C" }
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("paste"),
+                        "Paste"
+                        ContextMenuShortcut { "Ctrl+V" }
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.perform_edit_action("select_all"),
+                        "Select All"
+                        ContextMenuShortcut { "Ctrl+A" }
+                    }
+                    ContextMenuSeparator {}
                     if active_note.is_some() {
                         ContextMenuItem {
                             onclick: move |_| {
@@ -593,4 +696,35 @@ pub fn Home() -> Element {
             }
         }
     }
+}
+
+fn focus_find_match(idx: usize, query: &str, forward: bool) {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let Ok(json_q) = serde_json::to_string(trimmed) else {
+        return;
+    };
+    let backwards = if forward { "false" } else { "true" };
+    let js = format!(
+        r#"requestAnimationFrame(() => {{
+            const marks = document.querySelectorAll('[data-find-match="true"]');
+            if (marks.length > 0) {{
+                marks.forEach((m) => {{
+                    m.removeAttribute('data-find-active');
+                    m.classList.remove('bg-orange-500/80', 'text-white', 'ring-1', 'ring-orange-400');
+                    m.classList.add('bg-yellow-400/35');
+                }});
+                const target = marks[{idx} % marks.length];
+                target.setAttribute('data-find-active', 'true');
+                target.classList.remove('bg-yellow-400/35');
+                target.classList.add('bg-orange-500/80', 'text-white', 'ring-1', 'ring-orange-400');
+                target.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
+            }} else if (window.find) {{
+                window.find({json_q}, false, {backwards}, true, false, false, false);
+            }}
+        }});"#
+    );
+    let _ = document::eval(&js);
 }

@@ -3,6 +3,8 @@ pub mod canvas;
 pub mod document;
 pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod pdf_editor;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
 
 pub use assistant::{
@@ -14,8 +16,13 @@ pub use assistant::{
 pub use assistant::{collect_vault_docs, send_chat_request};
 
 pub use canvas::{
-    ArrowKind, CanvasColor, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, EdgeSide,
-    EdgeStyle, Rect, Vec2, VectorShape, cubic_bezier_edge_path, edge_svg_path,
+    cubic_bezier_edge_path, edge_svg_path, simplify_polyline, smooth_svg_path, ArrowKind,
+    CanvasColor, CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeKind, EdgeSide, EdgeStyle, Rect,
+    Vec2, VectorShape,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use pdf_editor::{
+    apply_pdf_annotations, get_pdf_page_sizes, PdfAnnotation, PdfAnnotationKind,
 };
 pub use document::{
     BlockKind, DocumentBlock, DocumentKind, InlineSpan, ListItem, YamlEntry, display_rel_path,

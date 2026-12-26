@@ -7,6 +7,9 @@ use mindvault_core::{
 use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{button_class, Button, ButtonSize, ButtonVariant};
 use ui::components::ui::card::{CardSize, CardSurface, CardVariant};
+use ui::components::ui::scroll_area::{
+    ScrollArea, ScrollAreaContent, ScrollAreaOrientation, ScrollAreaViewport,
+};
 use ui::components::ui::select::{
     Select, SelectContent, SelectItem, SelectTrigger,
 };
@@ -19,7 +22,7 @@ use ui::icons::{
     TrashIcon,
 };
 
-use crate::state::{ActivePage, WorkspaceState};
+use crate::state::WorkspaceState;
 use crate::views::open_settings_window;
 
 /// Reusable shadcn icon-only button wrapped in a shadcn Tooltip.
@@ -135,6 +138,7 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
     };
     let scope = (state.assistant_scope)();
     let messages = (state.assistant_messages)();
+    let has_messages = !messages.is_empty();
     let loading = (state.assistant_loading)();
     let error = (state.assistant_error)();
     let draft = (state.assistant_draft)();
@@ -230,13 +234,13 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                             }
                             IconTipButton {
                                 tooltip: "Expand to full view".to_string(),
-                                onclick: move |_| state.active_page.set(ActivePage::Assistant),
+                                onclick: move |_| state.open_assistant_tab(),
                                 ArrowDiagonalIcon { size: 14 }
                             }
                         }
                     }
 
-                    if providers.len() > 1 {
+                    if !providers.is_empty() {
                         ProviderSelect { class: "w-full" }
                     }
                 }
@@ -260,11 +264,14 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                 }
             }
 
-            // Full-width chat message stream
-            div {
-                id: "{scroll_id}",
-                class: "flex-1 min-h-0 overflow-y-auto overflow-x-hidden {pad_cls}",
-                div { class: "w-full space-y-3",
+            // Full-width chat message stream wrapped in shadcn ScrollArea
+            ScrollArea {
+                orientation: ScrollAreaOrientation::Vertical,
+                class: "flex-1 min-h-0",
+                ScrollAreaViewport {
+                    id: "{scroll_id}",
+                    class: "h-full w-full overflow-y-auto overflow-x-hidden {pad_cls}",
+                    ScrollAreaContent { class: "w-full space-y-3",
                     if messages.is_empty() {
                         div {
                             class: if compact {
@@ -294,7 +301,7 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                                     Button {
                                         variant: ButtonVariant::Outline,
                                         size: ButtonSize::Sm,
-                                        disabled: loading || vault.is_none() || !provider_ready,
+                                        disabled: loading || !provider_ready,
                                         class: "w-full justify-center gap-1.5 text-xs bg-card/40",
                                         onclick: move |_| state.ask_assistant(prompt.to_string()),
                                         match kind {
@@ -332,6 +339,7 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                             "{err}"
                         }
                     }
+                    }
                 }
             }
 
@@ -342,11 +350,11 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                 div { class: "w-full flex items-end gap-2",
                     Textarea {
                         size: TextareaSize::Sm,
-                        disabled: loading || vault.is_none(),
-                        placeholder: if vault.is_none() {
-                            "Open a vault..."
-                        } else if !provider_ready {
-                            "Configure provider..."
+                        disabled: loading,
+                        placeholder: if !provider_ready {
+                            "Configure an AI provider in Settings..."
+                        } else if vault.is_none() {
+                            "Ask anything (open a vault for note context)..."
                         } else {
                             "Ask anything..."
                         },
@@ -360,28 +368,67 @@ pub fn AssistantChat(#[props(default = false)] compact: bool) -> Element {
                         value: draft.clone(),
                         on_value_change: move |val| state.assistant_draft.set(val),
                         onkeydown: move |e: KeyboardEvent| {
-                            if e.key() == Key::Enter && !e.modifiers().shift() {
+                            if e.key() == Key::Escape && (state.assistant_loading)() {
+                                e.prevent_default();
+                                state.stop_assistant();
+                            } else if e.key() == Key::Enter && !e.modifiers().shift() {
                                 e.prevent_default();
                                 let q = (state.assistant_draft)();
                                 state.ask_assistant(q);
                             }
                         },
                     }
-                    Button {
-                        variant: ButtonVariant::Primary,
-                        size: ButtonSize::Sm,
-                        disabled: loading || vault.is_none() || draft.trim().is_empty() || !provider_ready,
-                        style: if compact {
-                            "min-width: 44px; height: 36px;"
-                        } else {
-                            "min-width: 56px; height: 40px;"
-                        },
-                        class: "shrink-0 px-3",
-                        onclick: move |_| {
-                            let q = (state.assistant_draft)();
-                            state.ask_assistant(q);
-                        },
-                        SendIcon { size: 15 }
+                    if has_messages {
+                        Button {
+                            variant: ButtonVariant::Ghost,
+                            size: ButtonSize::Sm,
+                            title: "Clear chat",
+                            style: if compact {
+                                "height: 36px; width: 36px;"
+                            } else {
+                                "height: 40px; width: 40px;"
+                            },
+                            class: "shrink-0 p-0 text-muted-foreground hover:text-destructive",
+                            onclick: move |_| state.clear_assistant_chat(),
+                            TrashIcon { size: 15 }
+                        }
+                    }
+                    if loading {
+                        Button {
+                            variant: ButtonVariant::Destructive,
+                            size: ButtonSize::Sm,
+                            title: "Stop generating",
+                            style: if compact {
+                                "min-width: 44px; height: 36px;"
+                            } else {
+                                "min-width: 56px; height: 40px;"
+                            },
+                            class: "shrink-0 px-3",
+                            onclick: move |_| state.stop_assistant(),
+                            svg {
+                                style: "width: 13px; height: 13px;",
+                                view_box: "0 0 16 16",
+                                fill: "currentColor",
+                                rect { x: "3", y: "3", width: "10", height: "10", rx: "2" }
+                            }
+                        }
+                    } else {
+                        Button {
+                            variant: ButtonVariant::Primary,
+                            size: ButtonSize::Sm,
+                            disabled: draft.trim().is_empty() || !provider_ready,
+                            style: if compact {
+                                "min-width: 44px; height: 36px;"
+                            } else {
+                                "min-width: 56px; height: 40px;"
+                            },
+                            class: "shrink-0 px-3",
+                            onclick: move |_| {
+                                let q = (state.assistant_draft)();
+                                state.ask_assistant(q);
+                            },
+                            SendIcon { size: 15 }
+                        }
                     }
                 }
             }
@@ -516,11 +563,7 @@ fn AssistantMessageBubble(msg: ChatMessage, compact: bool) -> Element {
                         tooltip: "Copy response".to_string(),
                         side: OverlaySide::Top,
                         onclick: move |_| {
-                            if let Ok(json_t) = serde_json::to_string(&copy_text) {
-                                let _ = document::eval(&format!(
-                                    "navigator.clipboard && navigator.clipboard.writeText({json_t});"
-                                ));
-                            }
+                            WorkspaceState::copy_to_clipboard(&copy_text);
                             state.notify("Copied assistant response");
                         },
                         CopyIcon { size: 12 }

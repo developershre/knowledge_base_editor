@@ -1,4 +1,8 @@
 use dioxus::prelude::*;
+use mindvault_core::canvas::{
+    edge_svg_path, smooth_svg_path, ArrowKind, CanvasDocument, CanvasNode, CanvasNodeKind, Rect,
+    Vec2, VectorShape,
+};
 use mindvault_core::{
     parse_document_blocks, parse_inline_line, BlockKind, DocumentBlock, DocumentKind, InlineSpan,
     YamlEntry,
@@ -154,6 +158,7 @@ pub fn DocumentView() -> Element {
                     },
                     ScrollAreaViewport { class: "gpu-layer h-full w-full overflow-y-auto overflow-x-hidden",
                         div {
+                            "data-print-note": "true",
                             style: "{width_style} font-size: {font_size}px;",
                             class: "px-10 py-8 mx-auto min-h-full flex flex-col",
                             if !editable {
@@ -358,11 +363,19 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
             3 => rsx! { h3 { class: "text-lg font-semibold", "{text}" } },
             _ => rsx! { h4 { class: "text-base font-semibold text-foreground/90", "{text}" } },
         },
-        BlockKind::Paragraph { spans } => rsx! {
-            p { class: "text-sm leading-relaxed text-foreground/90",
-                {render_inline_spans(spans, state)}
+        BlockKind::Paragraph { spans } => {
+            let canvas_links = collect_canvas_wikilinks(spans, &state);
+            rsx! {
+                div { class: "space-y-2",
+                    p { class: "text-sm leading-relaxed text-foreground/90",
+                        {render_inline_spans(spans, state)}
+                    }
+                    for target in canvas_links {
+                        CanvasEmbedFrame { target }
+                    }
+                }
             }
-        },
+        }
         BlockKind::List { ordered, items } => {
             if *ordered {
                 rsx! {
@@ -494,12 +507,38 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
     }
 }
 
+/// Parse an optional Obsidian-style embed size suffix (`|500`, `|500px`, `|h=500`, `|x500`, `|800x500`).
+fn parse_embed_dimensions(raw: &str) -> Option<(Option<f64>, f64)> {
+    let (_, rhs) = raw.split_once('|')?;
+    let s = rhs.trim().to_ascii_lowercase();
+    let s = s
+        .strip_prefix("h=")
+        .or_else(|| s.strip_prefix("h:"))
+        .or_else(|| s.strip_prefix("height="))
+        .or_else(|| s.strip_prefix("height:"))
+        .unwrap_or(&s)
+        .trim();
+    if let Some((w_str, h_str)) = s.split_once('x') {
+        let h = h_str.trim().trim_end_matches("px").parse::<f64>().ok()?;
+        let w = if w_str.trim().is_empty() {
+            None
+        } else {
+            w_str.trim().trim_end_matches("px").parse::<f64>().ok()
+        };
+        return Some((w.map(|v| v.clamp(200.0, 2000.0)), h.clamp(140.0, 960.0)));
+    }
+    let h = s.trim_end_matches("px").parse::<f64>().ok()?;
+    Some((None, h.clamp(140.0, 960.0)))
+}
+
 /// Format a WikiLink (`[[target|alias]]` or `[[target#heading]]`) the way Obsidian renders it.
 fn format_wikilink_display(raw: &str) -> String {
-    if let Some((_, alias)) = raw.split_once('|') {
-        let alias = alias.trim();
-        if !alias.is_empty() {
-            return alias.to_string();
+    if parse_embed_dimensions(raw).is_none() {
+        if let Some((_, alias)) = raw.split_once('|') {
+            let alias = alias.trim();
+            if !alias.is_empty() {
+                return alias.to_string();
+            }
         }
     }
     let target = raw.split('|').next().unwrap_or(raw).trim();
@@ -516,11 +555,57 @@ fn format_wikilink_display(raw: &str) -> String {
     target.to_string()
 }
 
+fn render_highlighted_text(text: &str, query: &str) -> Element {
+    let q = query.trim();
+    if q.is_empty() {
+        return rsx! { "{text}" };
+    }
+    let lower_text = text.to_ascii_lowercase();
+    let lower_q = q.to_ascii_lowercase();
+    if !lower_text.contains(&lower_q) {
+        return rsx! { "{text}" };
+    }
+
+    let mut parts: Vec<(String, bool)> = Vec::new();
+    let mut start = 0;
+    while let Some(pos) = lower_text[start..].find(&lower_q) {
+        let abs = start + pos;
+        if abs > start {
+            parts.push((text[start..abs].to_string(), false));
+        }
+        let end = (abs + lower_q.len()).min(text.len());
+        parts.push((text[abs..end].to_string(), true));
+        start = end;
+    }
+    if start < text.len() {
+        parts.push((text[start..].to_string(), false));
+    }
+
+    rsx! {
+        for (chunk, is_match) in parts {
+            if is_match {
+                mark {
+                    "data-find-match": "true",
+                    class: "rounded-xs bg-yellow-400/35 px-0.5 text-foreground",
+                    "{chunk}"
+                }
+            } else {
+                "{chunk}"
+            }
+        }
+    }
+}
+
 fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Element {
+    let find_query = if (state.find_in_note_open)() {
+        (state.find_in_note_query)()
+    } else {
+        String::new()
+    };
     rsx! {
         for span in spans {
             match span {
-                InlineSpan::Text(t) => rsx! { "{t}" },
+                InlineSpan::Text(t) => render_highlighted_text(t, &find_query),
                 InlineSpan::Bold(t) => rsx! { strong { class: "font-semibold text-foreground", "{t}" } },
                 InlineSpan::Italic(t) => rsx! { em { class: "italic", "{t}" } },
                 InlineSpan::Strikethrough(t) => rsx! { del { class: "line-through text-muted-foreground", "{t}" } },
@@ -552,15 +637,21 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                 }
                 InlineSpan::Embed(target) => {
                     let target_owned = target.clone();
-                    rsx! {
-                        button {
-                            r#type: "button",
-                            class: "inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/20 cursor-pointer",
-                            onclick: move |e| {
-                                e.stop_propagation();
-                                state.open_wikilink(&target_owned);
-                            },
-                            "![[{target}]]"
+                    if state.resolve_canvas_link(target).is_some() {
+                        rsx! {
+                            CanvasEmbedFrame { target: target_owned }
+                        }
+                    } else {
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                class: "inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/20 cursor-pointer",
+                                onclick: move |e| {
+                                    e.stop_propagation();
+                                    state.open_wikilink(&target_owned);
+                                },
+                                "![[{target}]]"
+                            }
                         }
                     }
                 }
@@ -1423,6 +1514,13 @@ fn NotePropertiesPanel(fm_raw: String, tags: Vec<String>, body: String) -> Eleme
     let mut new_prop_key = use_signal(String::new);
     let mut active_list_add = use_signal(|| Option::<String>::None);
     let mut list_item_draft = use_signal(String::new);
+    let mut last_prop_trigger = use_signal(|| (state.trigger_add_property)());
+    let cur_prop_trigger = (state.trigger_add_property)();
+    if cur_prop_trigger != last_prop_trigger() {
+        last_prop_trigger.set(cur_prop_trigger);
+        collapsed.set(false);
+        adding_prop.set(true);
+    }
 
     let mut props = parse_frontmatter_props(&fm_raw);
     if !tags.is_empty() && !props.iter().any(|p| p.key.eq_ignore_ascii_case("tags")) {
@@ -1897,11 +1995,550 @@ fn render_notepad_markdown_line(
     }
 
     let spans = parse_inline_line(line).unwrap_or_else(|| vec![InlineSpan::Text(line.to_string())]);
+    let canvas_links = collect_canvas_wikilinks(&spans, &state);
+    rsx! {
+        div { class: "space-y-2",
+            div {
+                style: "font-size: {font_size}px;",
+                class: "leading-relaxed text-foreground/90",
+                {render_inline_spans(&spans, state)}
+            }
+            for target in canvas_links {
+                CanvasEmbedFrame { target }
+            }
+        }
+    }
+}
+
+fn collect_canvas_wikilinks(spans: &[InlineSpan], state: &WorkspaceState) -> Vec<String> {
+    let mut out = Vec::new();
+    for span in spans {
+        if let InlineSpan::WikiLink(target) = span {
+            if state.resolve_canvas_link(target).is_some() && !out.contains(target) {
+                out.push(target.clone());
+            }
+        }
+    }
+    out
+}
+
+fn find_canvas_fragment_node<'a>(doc: &'a CanvasDocument, frag: &str) -> Option<&'a CanvasNode> {
+    let f_lower = frag.trim().to_ascii_lowercase();
+    if f_lower.is_empty() {
+        return None;
+    }
+    doc.nodes
+        .iter()
+        .find(|n| n.id == frag || n.id.eq_ignore_ascii_case(frag))
+        .or_else(|| {
+            doc.nodes.iter().find(|n| {
+                let title = n.title_or_text().trim();
+                !title.is_empty() && title.eq_ignore_ascii_case(frag.trim())
+            })
+        })
+        .or_else(|| {
+            doc.nodes.iter().find(|n| {
+                let first_line = n.title_or_text().lines().next().unwrap_or("").trim();
+                !first_line.is_empty() && first_line.eq_ignore_ascii_case(frag.trim())
+            })
+        })
+        .or_else(|| {
+            doc.nodes.iter().find(|n| {
+                let title = n.title_or_text().to_ascii_lowercase();
+                !title.is_empty() && title.contains(&f_lower)
+            })
+        })
+}
+
+fn rects_intersect(a: Rect, b: Rect) -> bool {
+    a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y
+}
+
+#[component]
+fn CanvasEmbedFrame(target: String) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let parsed_dims = parse_embed_dimensions(&target);
+    let initial_height = parsed_dims.map(|(_, h)| h).unwrap_or(320.0);
+    let mut frame_height = use_signal(move || initial_height);
+    let mut resizing = use_signal(|| false);
+    let mut drag_start_y = use_signal(|| 0.0_f64);
+    let mut drag_start_h = use_signal(move || initial_height);
+
+    use_effect(use_reactive!(|initial_height| {
+        frame_height.set(initial_height);
+    }));
+
+    let Some((rel_path, fragment_opt)) = state.resolve_canvas_link(&target) else {
+        return rsx! {};
+    };
+    let Some(info) = (state.vault)() else {
+        return rsx! {};
+    };
+    let full_path = info.root_path.join(&rel_path);
+    let Ok(raw) = std::fs::read_to_string(&full_path) else {
+        return rsx! {};
+    };
+    let doc = CanvasDocument::from_json(&raw);
+    let dark = (state.dark_mode)();
+    let canvas_name = rel_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Canvas")
+        .to_string();
+
+    // Determine which nodes to include in this frame.
+    let mut selected_nodes: Vec<&CanvasNode> = Vec::new();
+    let mut frame_bounds: Option<Rect> = None;
+
+    if let Some(frag) = fragment_opt.as_deref() {
+        if let Some(target_node) = find_canvas_fragment_node(&doc, frag) {
+            let target_rect = target_node.bounds();
+            let is_container = matches!(
+                target_node.kind,
+                CanvasNodeKind::Frame { .. } | CanvasNodeKind::Section { .. }
+            );
+            for n in &doc.nodes {
+                if n.id == target_node.id || (is_container && rects_intersect(target_rect, n.bounds())) {
+                    selected_nodes.push(n);
+                }
+            }
+            frame_bounds = Some(target_rect);
+        }
+    }
+
+    if selected_nodes.is_empty() {
+        selected_nodes = doc.nodes.iter().collect();
+    }
+
+    // Sort so Frames/Sections render behind other items.
+    selected_nodes.sort_by_key(|n| match n.kind {
+        CanvasNodeKind::Section { .. } => 0u8,
+        CanvasNodeKind::Frame { .. } => 1u8,
+        _ => 2u8,
+    });
+
+    let included_ids: std::collections::HashSet<&str> =
+        selected_nodes.iter().map(|n| n.id.as_str()).collect();
+
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    if let Some(fb) = frame_bounds {
+        min_x = min_x.min(fb.x);
+        min_y = min_y.min(fb.y);
+        max_x = max_x.max(fb.x + fb.w);
+        max_y = max_y.max(fb.y + fb.h);
+    }
+    for n in &selected_nodes {
+        let b = n.bounds();
+        min_x = min_x.min(b.x);
+        min_y = min_y.min(b.y);
+        max_x = max_x.max(b.x + b.w);
+        max_y = max_y.max(b.y + b.h);
+    }
+    if !min_x.is_finite() {
+        min_x = 0.0;
+        min_y = 0.0;
+        max_x = 640.0;
+        max_y = 360.0;
+    }
+    let pad = 28.0;
+    let vx = min_x - pad;
+    let vy = min_y - pad;
+    let vw = (max_x - min_x + pad * 2.0).max(160.0);
+    let vh = (max_y - min_y + pad * 2.0).max(120.0);
+    let view_box = format!("{vx:.1} {vy:.1} {vw:.1} {vh:.1}");
+
+    let edges_to_render: Vec<_> = doc
+        .edges
+        .iter()
+        .filter(|e| {
+            included_ids.contains(e.from_node.as_str())
+                && included_ids.contains(e.to_node.as_str())
+        })
+        .collect();
+
+    let target_open = target.clone();
+    let frag_badge = fragment_opt.clone();
+    let cur_height = (frame_height)().round() as i32;
+    let svg_w = ((cur_height as f64) * (vw / vh)).round().max(160.0) as i32;
+
     rsx! {
         div {
-            style: "font-size: {font_size}px;",
-            class: "leading-relaxed text-foreground/90",
-            {render_inline_spans(&spans, state)}
+            class: "my-2 overflow-hidden rounded-lg border border-border bg-card/70 shadow-sm",
+            onclick: move |e| e.stop_propagation(),
+            if (resizing)() {
+                div {
+                    class: "fixed inset-0 z-50 cursor-ns-resize select-none",
+                    onmousemove: move |e| {
+                        let dy = e.client_coordinates().y - (drag_start_y)();
+                        let next = ((drag_start_h)() + dy).clamp(140.0, 960.0);
+                        frame_height.set(next);
+                    },
+                    onmouseup: move |e| {
+                        e.stop_propagation();
+                        resizing.set(false);
+                    },
+                }
+            }
+            div { class: "flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5",
+                div { class: "flex items-center gap-2 min-w-0",
+                    span { class: "inline-flex items-center rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary",
+                        "Canvas"
+                    }
+                    span { class: "truncate text-xs font-medium text-foreground",
+                        "{canvas_name}"
+                    }
+                    if let Some(frag) = frag_badge {
+                        span { class: "truncate rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground",
+                            "#{frag}"
+                        }
+                    }
+                }
+                div { class: "flex shrink-0 items-center gap-1.5",
+                    div { class: "inline-flex items-center rounded border border-border bg-background/60 text-[11px]",
+                        button {
+                            r#type: "button",
+                            title: "Shrink preview",
+                            class: "px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                let next = ((frame_height)() - 80.0).clamp(140.0, 960.0);
+                                frame_height.set(next);
+                            },
+                            "−"
+                        }
+                        span { class: "px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground border-x border-border",
+                            "{cur_height}px"
+                        }
+                        button {
+                            r#type: "button",
+                            title: "Expand preview",
+                            class: "px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                let next = ((frame_height)() + 80.0).clamp(140.0, 960.0);
+                                frame_height.set(next);
+                            },
+                            "+"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "inline-flex shrink-0 items-center gap-1 rounded border border-border bg-background/80 px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent cursor-pointer",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            state.open_wikilink(&target_open);
+                        },
+                        "Open in Canvas"
+                    }
+                }
+            }
+            div {
+                class: "relative w-full overflow-auto bg-background/60 p-2",
+                style: "height: {cur_height}px;",
+                if selected_nodes.is_empty() {
+                    div { class: "flex h-full items-center justify-center text-xs text-muted-foreground",
+                        "No items in this canvas frame."
+                    }
+                } else {
+                    svg {
+                        class: "block select-none rounded",
+                        style: "width: {svg_w}px; min-width: 100%; height: 100%;",
+                        view_box: "{view_box}",
+                        preserve_aspect_ratio: "xMidYMid meet",
+                        // Render nodes
+                        for node in selected_nodes {
+                            {render_canvas_embed_node(node, dark)}
+                        }
+                        // Render edges
+                        for edge in edges_to_render {
+                            if let Some((path_d, label_pt)) = edge_svg_path(&doc, edge) {
+                                {
+                                    let stroke_col = edge
+                                        .stroke_color
+                                        .clone()
+                                        .unwrap_or_else(|| if dark { "#8b949e".to_string() } else { "#64748b".to_string() });
+                                    let sw = edge.stroke_width.max(1.2);
+                                    let dash = if edge.dashed { "6 4" } else { "" };
+                                    let end_pt = edge_end_point(&doc, edge);
+                                    let show_end_dot = matches!(edge.arrow_kind, ArrowKind::End | ArrowKind::Both);
+                                    rsx! {
+                                        g {
+                                            path {
+                                                d: "{path_d}",
+                                                fill: "none",
+                                                stroke: "{stroke_col}",
+                                                stroke_width: "{sw}",
+                                                stroke_dasharray: "{dash}",
+                                                stroke_linecap: "round",
+                                            }
+                                            if show_end_dot {
+                                                circle {
+                                                    cx: "{end_pt.0}",
+                                                    cy: "{end_pt.1}",
+                                                    r: "3.5",
+                                                    fill: "{stroke_col}",
+                                                }
+                                            }
+                                            if !edge.label.trim().is_empty() {
+                                                text {
+                                                    x: "{label_pt.x}",
+                                                    y: "{label_pt.y - 6.0}",
+                                                    text_anchor: "middle",
+                                                    font_size: "11",
+                                                    fill: "{stroke_col}",
+                                                    "{edge.label}"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div {
+                title: "Drag to resize preview height",
+                class: "flex h-2.5 w-full items-center justify-center border-t border-border/60 bg-muted/30 hover:bg-muted/70 cursor-ns-resize select-none",
+                onmousedown: move |e| {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    resizing.set(true);
+                    drag_start_y.set(e.client_coordinates().y);
+                    drag_start_h.set((frame_height)());
+                },
+                div { class: "h-0.5 w-10 rounded-full bg-muted-foreground/40" }
+            }
+        }
+    }
+}
+
+fn edge_end_point(doc: &CanvasDocument, edge: &mindvault_core::canvas::CanvasEdge) -> (f64, f64) {
+    if let Some(p) = edge.to_pos {
+        return (p.x, p.y);
+    }
+    if let Some(n) = doc.nodes.iter().find(|n| n.id == edge.to_node) {
+        let p = n.anchor(edge.to_side);
+        (p.x, p.y)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
+    let x = node.x;
+    let y = node.y;
+    let w = node.width.max(1.0);
+    let h = node.height.max(1.0);
+    let fill = node.effective_fill(dark);
+    let border = node.effective_border(dark);
+    let text_col = node.effective_text_color(dark);
+    let sw = node.border_width.max(1.0);
+
+    match &node.kind {
+        CanvasNodeKind::Frame { title } | CanvasNodeKind::Section { title } => {
+            let is_frame = matches!(node.kind, CanvasNodeKind::Frame { .. });
+            let trimmed = title.trim();
+            let display = if trimmed.is_empty() {
+                if is_frame { "Frame" } else { "Section" }
+            } else {
+                trimmed
+            };
+            let dash = if is_frame { "" } else { "6 4" };
+            rsx! {
+                g {
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "{h}",
+                        rx: "10",
+                        ry: "10",
+                        fill: "{fill}",
+                        stroke: "{border}",
+                        stroke_width: "{sw}",
+                        stroke_dasharray: "{dash}",
+                    }
+                    text {
+                        x: "{x + 10.0}",
+                        y: "{y + 18.0}",
+                        font_size: "12",
+                        font_weight: "600",
+                        fill: "{text_col}",
+                        "{display}"
+                    }
+                }
+            }
+        }
+        CanvasNodeKind::Shape { shape, label } => {
+            let label = label.trim();
+            let cx = x + w * 0.5;
+            let cy = y + h * 0.5;
+            rsx! {
+                g {
+                    match shape {
+                        VectorShape::Ellipse => rsx! {
+                            ellipse {
+                                cx: "{cx}",
+                                cy: "{cy}",
+                                rx: "{w * 0.5}",
+                                ry: "{h * 0.5}",
+                                fill: "{fill}",
+                                stroke: "{border}",
+                                stroke_width: "{sw}",
+                            }
+                        },
+                        VectorShape::Diamond => {
+                            let pts = format!("{cx},{y} {},{cy} {cx},{} {x},{cy}", x + w, y + h);
+                            rsx! {
+                                polygon {
+                                    points: "{pts}",
+                                    fill: "{fill}",
+                                    stroke: "{border}",
+                                    stroke_width: "{sw}",
+                                }
+                            }
+                        }
+                        VectorShape::Hexagon => {
+                            let inset = (w * 0.2).min(28.0);
+                            let pts = format!(
+                                "{},{} {},{} {},{} {},{} {},{} {},{}",
+                                x + inset, y,
+                                x + w - inset, y,
+                                x + w, cy,
+                                x + w - inset, y + h,
+                                x + inset, y + h,
+                                x, cy
+                            );
+                            rsx! {
+                                polygon {
+                                    points: "{pts}",
+                                    fill: "{fill}",
+                                    stroke: "{border}",
+                                    stroke_width: "{sw}",
+                                }
+                            }
+                        }
+                        VectorShape::Rectangle | VectorShape::RoundedRect | VectorShape::Pill => {
+                            let rx = match shape {
+                                VectorShape::Rectangle => 2.0,
+                                VectorShape::RoundedRect => 10.0,
+                                VectorShape::Pill => (h * 0.5).min(999.0),
+                                _ => 8.0,
+                            };
+                            rsx! {
+                                rect {
+                                    x: "{x}",
+                                    y: "{y}",
+                                    width: "{w}",
+                                    height: "{h}",
+                                    rx: "{rx}",
+                                    ry: "{rx}",
+                                    fill: "{fill}",
+                                    stroke: "{border}",
+                                    stroke_width: "{sw}",
+                                }
+                            }
+                        }
+                    }
+                    if !label.is_empty() {
+                        text {
+                            x: "{cx}",
+                            y: "{cy + 4.0}",
+                            text_anchor: "middle",
+                            font_size: "12",
+                            fill: "{text_col}",
+                            "{label}"
+                        }
+                    }
+                }
+            }
+        }
+        CanvasNodeKind::Path { points, closed } => {
+            let world_pts: Vec<Vec2> = points
+                .iter()
+                .map(|p| Vec2::new(x + p.x * w, y + p.y * h))
+                .collect();
+            let d = smooth_svg_path(&world_pts, *closed);
+            let fill_attr = if *closed { fill.as_str() } else { "none" };
+            rsx! {
+                path {
+                    d: "{d}",
+                    fill: "{fill_attr}",
+                    stroke: "{border}",
+                    stroke_width: "{sw.max(2.0)}",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                }
+            }
+        }
+        CanvasNodeKind::Code { code, language } => {
+            let lang = if language.trim().is_empty() { "code" } else { language.as_str() };
+            let lines: Vec<&str> = code.lines().take(5).collect();
+            rsx! {
+                g {
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "{h}",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{fill}",
+                        stroke: "{border}",
+                        stroke_width: "{sw}",
+                    }
+                    text {
+                        x: "{x + 10.0}",
+                        y: "{y + 18.0}",
+                        font_size: "10",
+                        font_family: "monospace",
+                        fill: "{border}",
+                        "{lang}"
+                    }
+                    for (i, line) in lines.into_iter().enumerate() {
+                        text {
+                            x: "{x + 10.0}",
+                            y: "{y + 34.0 + (i as f64) * 14.0}",
+                            font_size: "11",
+                            font_family: "monospace",
+                            fill: "{text_col}",
+                            "{line}"
+                        }
+                    }
+                }
+            }
+        }
+        CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. } | CanvasNodeKind::File { .. } => {
+            let title = node.title_or_text();
+            let lines: Vec<&str> = title.lines().take(4).collect();
+            rsx! {
+                g {
+                    rect {
+                        x: "{x}",
+                        y: "{y}",
+                        width: "{w}",
+                        height: "{h}",
+                        rx: "8",
+                        ry: "8",
+                        fill: "{fill}",
+                        stroke: "{border}",
+                        stroke_width: "{sw}",
+                    }
+                    for (i, line) in lines.into_iter().enumerate() {
+                        text {
+                            x: "{x + 10.0}",
+                            y: "{y + 22.0 + (i as f64) * 16.0}",
+                            font_size: "12",
+                            fill: "{text_col}",
+                            "{line}"
+                        }
+                    }
+                }
+            }
         }
     }
 }

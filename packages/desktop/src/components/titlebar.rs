@@ -5,11 +5,11 @@ use ui::components::ui::menubar::{
     MenubarTrigger,
 };
 use ui::icons::{
-    CloseIcon, FolderIcon, MaximizeIcon, MinimizeIcon, MoonIcon, NetworkIcon, PanelLeftIcon,
-    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, SunIcon, TagIcon,
+    CloseIcon, FolderIcon, LinkIcon, LinkOutIcon, MaximizeIcon, MinimizeIcon, PanelLeftIcon,
+    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, TagIcon,
 };
 
-use crate::state::{ActivePage, LeftPanel, WorkspaceState};
+use crate::state::{ActivePage, LeftPanel, RightPanel, WorkspaceState};
 use crate::views::open_settings_window;
 
 /// Obsidian-style unified top bar: left sidebar icon tabs, document tab strip, drag area, and Windows controls.
@@ -27,14 +27,15 @@ pub fn DesktopTitlebar() -> Element {
     let left_width = (state.left_sidebar_width)();
     let right_open = (state.right_sidebar_open)();
     let left_panel = (state.left_panel)();
-    let dark = (state.dark_mode)();
+    let right_panel = (state.right_panel)();
     let page = (state.active_page)();
     let tabs = (state.open_tabs)();
     let active_idx = (state.active_tab_index)();
 
     rsx! {
         header {
-            class: "h-11 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40",
+            "data-print-hide": "true",
+            class: "h-12 w-full shrink-0 bg-muted/40 border-b border-border flex items-center select-none z-40",
 
             // Left sidebar header strip (matches left_sidebar_width when open)
             if left_open {
@@ -82,6 +83,27 @@ pub fn DesktopTitlebar() -> Element {
                                         onclick: move |_| state.save_active_note(),
                                         "Save"
                                         MenubarShortcut { "Ctrl+S" }
+                                    }
+                                    MenubarSeparator {}
+                                    MenubarItem {
+                                        onclick: move |_| state.perform_edit_action("cut"),
+                                        "Cut"
+                                        MenubarShortcut { "Ctrl+X" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.perform_edit_action("copy"),
+                                        "Copy"
+                                        MenubarShortcut { "Ctrl+C" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.perform_edit_action("paste"),
+                                        "Paste"
+                                        MenubarShortcut { "Ctrl+V" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.perform_edit_action("select_all"),
+                                        "Select All"
+                                        MenubarShortcut { "Ctrl+A" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
@@ -168,15 +190,16 @@ pub fn DesktopTitlebar() -> Element {
                 div { class: "flex items-end gap-0.5 max-w-[72%] h-full pt-1.5",
                     for (idx, tab) in tabs.iter().enumerate() {
                         {
-                            let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas);
+                            let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas | ActivePage::Assistant);
+                            let is_assistant_tab = matches!(tab, crate::state::TabItem::Assistant);
                             let label = tab.label().to_string();
                             rsx! {
                                 div {
                                     key: "{idx}-{label}",
                                     class: if is_active {
-                                        "group h-full min-w-44 max-w-64 shrink-0 px-3.5 rounded-t-xl bg-background border-t border-l border-r border-border flex items-center justify-between gap-2 text-xs text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
+                                        "group h-full min-w-52 max-w-72 shrink-0 px-4 rounded-t-xl bg-background border-t border-l border-r border-border flex items-center justify-between gap-2.5 text-[13px] text-foreground cursor-pointer relative z-10 translate-y-[1px] pb-[1px]"
                                     } else {
-                                        "group h-[calc(100%-2px)] min-w-36 max-w-56 shrink-0 px-3.5 rounded-t-xl hover:bg-background/50 flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer transition-colors"
+                                        "group h-[calc(100%-2px)] min-w-44 max-w-64 shrink-0 px-4 rounded-t-xl hover:bg-background/50 flex items-center justify-between gap-2.5 text-[13px] text-muted-foreground cursor-pointer transition-colors"
                                     },
                                     onclick: move |_| state.select_tab(idx),
                                     if is_active {
@@ -211,7 +234,12 @@ pub fn DesktopTitlebar() -> Element {
                                             }
                                         }
                                     }
-                                    span { class: "truncate", "{label}" }
+                                    span { class: "flex items-center gap-1.5 truncate",
+                                        if is_assistant_tab {
+                                            SparklesIcon { size: 13, class: "text-primary shrink-0" }
+                                        }
+                                        span { class: "truncate", "{label}" }
+                                    }
                                     button {
                                         r#type: "button",
                                         title: "Close tab",
@@ -265,41 +293,52 @@ pub fn DesktopTitlebar() -> Element {
                             if page == ActivePage::Assistant {
                                 state.active_page.set(ActivePage::Workspace);
                             } else {
-                                state.active_page.set(ActivePage::Assistant);
+                                state.open_assistant_tab();
                             }
                         },
                         SparklesIcon { size: 16 }
                     }
-                    button {
-                        r#type: "button",
-                        title: "Knowledge Graph",
-                        class: if page == ActivePage::Graph || (page == ActivePage::Workspace && (state.graph_split_open)()) {
-                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
-                        } else {
-                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
-                        },
-                        onclick: move |_| {
-                            if page == ActivePage::Graph {
-                                state.active_page.set(ActivePage::Workspace);
-                            } else if page == ActivePage::Workspace && (state.active_note_path)().is_some() {
-                                let next = !(state.graph_split_open)();
-                                state.graph_split_open.set(next);
-                            } else {
-                                state.active_page.set(ActivePage::Graph);
+
+                    if right_open {
+                        div { class: "h-4 w-px bg-border/70 mx-1" }
+
+                        // Right Sidebar Panel Icons (shown only when right panel is open, matching left panel)
+                        if (state.plugin_backlinks)() {
+                            button {
+                                r#type: "button",
+                                title: "Backlinks",
+                                class: if right_panel == RightPanel::Backlinks {
+                                    "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
+                                } else {
+                                    "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                                },
+                                onclick: move |_| state.right_panel.set(RightPanel::Backlinks),
+                                LinkIcon { size: 16 }
                             }
-                        },
-                        NetworkIcon { size: 16 }
-                    }
-                    button {
-                        r#type: "button",
-                        title: if dark { "Switch to Light Theme" } else { "Switch to Dark Theme" },
-                        class: "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground",
-                        onclick: move |_| state.set_dark_mode(!dark),
-                        if dark {
-                            SunIcon { size: 16 }
-                        } else {
-                            MoonIcon { size: 16 }
                         }
+                        button {
+                            r#type: "button",
+                            title: "Outgoing Links",
+                            class: if right_panel == RightPanel::Outgoing {
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
+                            } else {
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                            },
+                            onclick: move |_| state.right_panel.set(RightPanel::Outgoing),
+                            LinkOutIcon { size: 16 }
+                        }
+                        button {
+                            r#type: "button",
+                            title: "Tags & Properties",
+                            class: if right_panel == RightPanel::Properties {
+                                "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-foreground"
+                            } else {
+                                "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                            },
+                            onclick: move |_| state.right_panel.set(RightPanel::Properties),
+                            TagIcon { size: 16 }
+                        }
+
                     }
                     button {
                         r#type: "button",

@@ -61,7 +61,7 @@ impl ApiProtocol {
     pub const fn model_placeholder(self) -> &'static str {
         match self {
             Self::OpenAiCompatible => "e.g. gpt-4o-mini, llama3.2, deepseek-chat",
-            Self::Gemini => "e.g. gemini-2.5-flash",
+            Self::Gemini => "e.g. gemini-3.5-flash-lite",
             Self::Anthropic => "e.g. claude-sonnet-4-20250514",
         }
     }
