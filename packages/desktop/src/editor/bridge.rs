@@ -97,6 +97,7 @@ impl EditorBridge {
                 }
 
                 const emit = (ev) => dioxus.send(ev);
+                dioxus.send({ type: "BridgeReady" });
 
                 while (true) {
                     let msg;
@@ -107,44 +108,65 @@ impl EditorBridge {
                     }
                     if (!msg || !msg.op) continue;
                     const api = window.MindVaultEditor;
-                    switch (msg.op) {
-                        case "Init":
-                            api.initializeEditor({
-                                id: msg.id,
-                                content: msg.content,
-                                mode: msg.mode,
-                                theme: msg.theme,
-                                readOnly: msg.read_only,
-                                config: msg.config,
-                            }, emit);
-                            break;
-                        case "SetContent":
-                            api.setContent(msg.id, msg.content);
-                            break;
-                        case "SetMode":
-                            api.setMode(msg.id, msg.mode);
-                            break;
-                        case "SetTheme":
-                            api.setTheme(msg.id, msg.theme);
-                            break;
-                        case "SetConfig":
-                            api.setConfig(msg.id, msg.config);
-                            break;
-                        case "SetReadOnly":
-                            api.setReadOnly(msg.id, msg.read_only);
-                            break;
-                        case "ExecuteCommand":
-                            api.executeCommand(msg.id, msg.command);
-                            break;
-                        case "Destroy":
-                            api.destroyEditor(msg.id);
-                            return;
+                    try {
+                        switch (msg.op) {
+                            case "Init":
+                                api.initializeEditor({
+                                    id: msg.id,
+                                    content: msg.content,
+                                    mode: msg.mode,
+                                    theme: msg.theme,
+                                    readOnly: msg.read_only,
+                                    config: msg.config,
+                                }, emit);
+                                break;
+                            case "SetContent":
+                                api.setContent(msg.id, msg.content);
+                                break;
+                            case "SetMode":
+                                api.setMode(msg.id, msg.mode);
+                                break;
+                            case "SetTheme":
+                                api.setTheme(msg.id, msg.theme);
+                                break;
+                            case "SetConfig":
+                                api.setConfig(msg.id, msg.config);
+                                break;
+                            case "SetReadOnly":
+                                api.setReadOnly(msg.id, msg.read_only);
+                                break;
+                            case "ExecuteCommand":
+                                api.executeCommand(msg.id, msg.command);
+                                break;
+                            case "Destroy":
+                                api.destroyEditor(msg.id);
+                                return;
+                        }
+                    } catch (err) {
+                        emit({
+                            type: "Error",
+                            message: String(err && err.message ? err.message : err),
+                        });
                     }
                 }
             })();
         "#;
 
         let mut eval_handle = eval(js);
+        // Wait for JS `waitForEditorApi()` and `BridgeReady` before sending `Init`
+        // so `BridgeMessage::Init` is never dropped before `dioxus.recv()` is active.
+        match eval_handle.recv::<serde_json::Value>().await {
+            Ok(val) => {
+                if val.get("type").and_then(|t| t.as_str()) != Some("BridgeReady") {
+                    if let Ok(ev) = serde_json::from_value::<EditorEvent>(val) {
+                        on_event(ev);
+                    }
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+
         loop {
             tokio::select! {
                 Some(msg) = rx.recv() => {

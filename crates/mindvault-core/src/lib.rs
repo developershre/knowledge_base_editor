@@ -6,6 +6,8 @@ pub mod error;
 pub mod pdf_editor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vault;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod watcher;
 
 pub use assistant::{
     AiConfig, AiProviderConfig, ApiProtocol, AssistantError, AssistantScope, ChatMessage,

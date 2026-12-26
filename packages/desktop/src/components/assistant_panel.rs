@@ -597,6 +597,20 @@ fn AssistantInlineSpans(spans: Vec<InlineSpan>) -> Element {
                         "{t}"
                     }
                 },
+                InlineSpan::Math(expr) => rsx! {
+                    span { class: "font-serif italic px-1 rounded bg-muted/40 text-primary/95", "{expr}" }
+                },
+                InlineSpan::Superscript(t) => rsx! { sup { "{t}" } },
+                InlineSpan::Subscript(t) => rsx! { sub { "{t}" } },
+                InlineSpan::Kbd(t) => rsx! {
+                    kbd { class: "rounded border border-border bg-muted px-1 py-0.5 text-[10px] font-mono", "{t}" }
+                },
+                InlineSpan::FootnoteRef(id) => rsx! {
+                    sup { class: "text-[10px] text-primary font-mono", "[{id}]" }
+                },
+                InlineSpan::Html(html) => rsx! {
+                    span { dangerous_inner_html: "{html}" }
+                },
                 InlineSpan::WikiLink(target) => {
                     let link_target = target.clone();
                     let label = target.split('|').next_back().unwrap_or(&target).to_string();

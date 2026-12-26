@@ -9,9 +9,10 @@ use ui::components::ui::context_menu::{
 };
 use ui::components::ui::kbd::Kbd;
 use ui::icons::{
-    ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, CloseIcon, CodeIcon,
-    ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon, LinkIcon, MoreVerticalIcon, NetworkIcon,
-    PencilIcon, PlusIcon, SearchIcon, StarIcon, TrashIcon,
+    ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, ChevronDownIcon,
+    ChevronRightIcon, CloseIcon, CodeIcon, ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon,
+    LinkIcon, MoreVerticalIcon, NetworkIcon, PencilIcon, PlusIcon, SearchIcon, StarIcon,
+    TrashIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
@@ -121,21 +122,42 @@ pub fn Home() -> Element {
                             if let Some(rel_path_for_menu) = active_note.clone() {
                                 div { class: "relative flex items-center gap-1 shrink-0",
                                     Button {
-                                        variant: if mode == EditorMode::Hybrid { ButtonVariant::Ghost } else { ButtonVariant::Secondary },
+                                        variant: if mode == EditorMode::Hybrid { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                         size: ButtonSize::Sm,
-                                        class: "h-7 w-7 p-0",
-                                        title: if mode == EditorMode::Hybrid { "Switch to Source mode" } else { "Switch to Reading / Live Preview" },
-                                        aria_label: "Toggle reading/source mode",
+                                        class: if mode == EditorMode::Hybrid { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                        title: "Live Preview (Reading / Hybrid)",
+                                        aria_label: "Live Preview",
                                         onclick: move |_| {
                                             state.commit_block_edit();
-                                            let next = if mode == EditorMode::Hybrid && editable {
-                                                EditorMode::Source
-                                            } else {
-                                                EditorMode::Hybrid
-                                            };
-                                            state.editor_mode.set(next);
+                                            state.editor_mode.set(EditorMode::Hybrid);
                                         },
                                         BookOpenIcon { size: 15 }
+                                    }
+                                    if editable {
+                                        Button {
+                                            variant: if mode == EditorMode::Split { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: if mode == EditorMode::Split { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                            title: "Split View (Source + Preview)",
+                                            aria_label: "Split View",
+                                            onclick: move |_| {
+                                                state.commit_block_edit();
+                                                state.editor_mode.set(EditorMode::Split);
+                                            },
+                                            ColumnsIcon { size: 15 }
+                                        }
+                                        Button {
+                                            variant: if mode == EditorMode::Source { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            class: if mode == EditorMode::Source { "h-7 w-7 p-0 text-primary" } else { "h-7 w-7 p-0 text-muted-foreground" },
+                                            title: "Source Mode",
+                                            aria_label: "Source Mode",
+                                            onclick: move |_| {
+                                                state.commit_block_edit();
+                                                state.editor_mode.set(EditorMode::Source);
+                                            },
+                                            CodeIcon { size: 15 }
+                                        }
                                     }
                                     Button {
                                         variant: if note_menu_open() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
@@ -216,7 +238,7 @@ pub fn Home() -> Element {
                                                 onclick: move |_| {
                                                     note_menu_open.set(false);
                                                     state.find_in_note_index.set(0);
-                                                    state.find_in_note_open.set(true);
+                                                    state.open_find_in_note(false);
                                                 },
                                                 span { class: "flex items-center gap-2.5",
                                                     SearchIcon { size: 14, class: "text-muted-foreground shrink-0" }
@@ -271,6 +293,51 @@ pub fn Home() -> Element {
                                                     },
                                                     PlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
                                                     "{tr.add_file_property}"
+                                                }
+                                                {
+                                                    let templates = state.list_templates();
+                                                    let first_tpl = templates.first().cloned();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                            onclick: move |_| {
+                                                                note_menu_open.set(false);
+                                                                if let Some((_, tpl_path)) = &first_tpl {
+                                                                    state.insert_template(tpl_path);
+                                                                } else {
+                                                                    let folder = (state.templates_folder)();
+                                                                    state.notify(format!("Add .md files to {folder}/ to use templates"));
+                                                                }
+                                                            },
+                                                            FilePlusIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                            if let Some((name, _)) = templates.first() {
+                                                                "Insert template: {name}"
+                                                            } else {
+                                                                "Insert template..."
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                {
+                                                    let split_rel = rel_path_for_menu.clone();
+                                                    let has_split = (state.secondary_note_path)().is_some();
+                                                    rsx! {
+                                                        button {
+                                                            r#type: "button",
+                                                            class: "w-full flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-accent/70 cursor-pointer",
+                                                            onclick: move |_| {
+                                                                note_menu_open.set(false);
+                                                                if has_split {
+                                                                    state.secondary_note_path.set(None);
+                                                                } else {
+                                                                    state.secondary_note_path.set(Some(split_rel.clone()));
+                                                                }
+                                                            },
+                                                            ColumnsIcon { size: 14, class: "text-muted-foreground shrink-0" }
+                                                            if has_split { "Close split pane" } else { "Pin to right split pane" }
+                                                        }
+                                                    }
                                                 }
                                             }
                                             button {
@@ -404,14 +471,13 @@ pub fn Home() -> Element {
                             if (state.find_in_note_open)() {
                                 {
                                     let q = (state.find_in_note_query)();
-                                    let matches = if q.trim().is_empty() {
-                                        0
-                                    } else {
-                                        (state.active_note_content)()
-                                            .to_ascii_lowercase()
-                                            .matches(&q.trim().to_ascii_lowercase())
-                                            .count()
-                                    };
+                                    let replace_open = (state.find_replace_open)();
+                                    let replace_val = (state.find_replace_text)();
+                                    let match_case = (state.find_match_case)();
+                                    let focus_seq = (state.find_focus_seq)();
+                                    let content_str = (state.active_note_content)();
+                                    let editable_doc = (state.active_doc_editable)();
+                                    let matches = count_find_matches(&content_str, &q, match_case);
                                     let cur_idx = if matches == 0 {
                                         0
                                     } else {
@@ -421,88 +487,191 @@ pub fn Home() -> Element {
                                     let q_enter = q.clone();
                                     let q_prev = q.clone();
                                     let q_next = q.clone();
+                                    let q_case = q.clone();
+                                    let q_rep = q.clone();
+                                    let q_rep_all = q.clone();
+                                    let rep_one = replace_val.clone();
+                                    let rep_all = replace_val.clone();
+                                    let _ = focus_seq;
                                     rsx! {
                                         div {
                                             "data-print-hide": "true",
-                                            class: "h-9 shrink-0 px-4 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2 text-xs",
-                                            div { class: "flex items-center gap-2 flex-1 max-w-md",
-                                                SearchIcon { size: 13, class: "text-muted-foreground shrink-0" }
-                                                Input {
-                                                    size: InputSize::Sm,
-                                                    variant: InputVariant::Ghost,
-                                                    placeholder: "Find in note...",
-                                                    onmounted: move |evt: MountedEvent| {
-                                                        spawn(async move {
-                                                            let _ = evt.set_focus(true).await;
-                                                        });
-                                                    },
-                                                    class: "flex-1 h-7 px-1.5 text-xs",
-                                                    value: q.clone(),
-                                                    on_value_change: move |val: String| {
-                                                        state.find_in_note_index.set(0);
-                                                        focus_find_match(0, &val, true);
-                                                        state.find_in_note_query.set(val);
-                                                    },
-                                                    onkeydown: move |e: KeyboardEvent| {
-                                                        if e.key() == Key::Escape {
-                                                            state.find_in_note_open.set(false);
-                                                        } else if e.key() == Key::Enter && matches > 0 {
-                                                            let next_idx = if e.modifiers().shift() {
-                                                                (cur_idx + matches - 1) % matches
-                                                            } else {
-                                                                (cur_idx + 1) % matches
-                                                            };
-                                                            state.find_in_note_index.set(next_idx);
-                                                            focus_find_match(next_idx, &q_enter, !e.modifiers().shift());
+                                            class: "shrink-0 px-4 py-1.5 border-b border-border/60 bg-muted/25 flex flex-col gap-1.5 text-xs",
+                                            div { class: "flex items-center justify-between gap-2",
+                                                div { class: "flex items-center gap-1.5 flex-1 max-w-xl",
+                                                    button {
+                                                        r#type: "button",
+                                                        title: if replace_open { "Hide Replace" } else { "Show Replace (Ctrl+H)" },
+                                                        class: "h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                                                        onclick: move |_| state.find_replace_open.set(!replace_open),
+                                                        if replace_open {
+                                                            ChevronDownIcon { size: 12 }
+                                                        } else {
+                                                            ChevronRightIcon { size: 12 }
                                                         }
-                                                    },
-                                                }
-                                                if !q.is_empty() {
-                                                    span { class: "text-[11px] text-muted-foreground tabular-nums shrink-0",
-                                                        "{display_idx}/{matches}"
                                                     }
-                                                }
-                                                if matches > 0 {
-                                                    div { class: "flex items-center gap-0.5 shrink-0",
-                                                        Button {
-                                                            variant: ButtonVariant::Ghost,
-                                                            size: ButtonSize::IconSm,
-                                                            title: "Previous match (Shift+Enter)",
-                                                            class: "h-6 w-6 text-muted-foreground hover:text-foreground",
-                                                            onclick: move |_| {
-                                                                let prev_idx = (cur_idx + matches - 1) % matches;
-                                                                state.find_in_note_index.set(prev_idx);
-                                                                focus_find_match(prev_idx, &q_prev, false);
-                                                            },
-                                                            ArrowLeftIcon { size: 12 }
-                                                        }
-                                                        Button {
-                                                            variant: ButtonVariant::Ghost,
-                                                            size: ButtonSize::IconSm,
-                                                            title: "Next match (Enter)",
-                                                            class: "h-6 w-6 text-muted-foreground hover:text-foreground",
-                                                            onclick: move |_| {
-                                                                let next_idx = (cur_idx + 1) % matches;
+                                                    SearchIcon { size: 13, class: "text-muted-foreground shrink-0" }
+                                                    input {
+                                                        r#type: "text",
+                                                        "data-find-input": "true",
+                                                        placeholder: "Find in note...",
+                                                        onmounted: move |evt: MountedEvent| {
+                                                            spawn(async move {
+                                                                let _ = evt.set_focus(true).await;
+                                                            });
+                                                        },
+                                                        class: "flex-1 h-7 rounded border border-border/60 bg-background/80 px-2 text-xs text-foreground focus:outline-none focus:border-primary",
+                                                        value: "{q}",
+                                                        oninput: move |e| {
+                                                            let val = e.value();
+                                                            state.find_in_note_index.set(0);
+                                                            focus_find_match(0, &val, true, match_case);
+                                                            state.find_in_note_query.set(val);
+                                                        },
+                                                        onkeydown: move |e: KeyboardEvent| {
+                                                            if e.key() == Key::Escape {
+                                                                state.find_in_note_open.set(false);
+                                                            } else if e.key() == Key::Enter && matches > 0 {
+                                                                let next_idx = if e.modifiers().shift() {
+                                                                    (cur_idx + matches - 1) % matches
+                                                                } else {
+                                                                    (cur_idx + 1) % matches
+                                                                };
                                                                 state.find_in_note_index.set(next_idx);
-                                                                focus_find_match(next_idx, &q_next, true);
-                                                            },
-                                                            ArrowRightIcon { size: 12 }
+                                                                focus_find_match(next_idx, &q_enter, !e.modifiers().shift(), match_case);
+                                                            }
+                                                        },
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        title: "Match Case",
+                                                        class: if match_case {
+                                                            "h-6 px-1.5 rounded border border-primary bg-primary/15 text-[11px] font-mono font-semibold text-primary cursor-pointer"
+                                                        } else {
+                                                            "h-6 px-1.5 rounded border border-border/60 text-[11px] font-mono text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                                                        },
+                                                        onclick: move |_| {
+                                                            let next = !match_case;
+                                                            state.find_match_case.set(next);
+                                                            state.find_in_note_index.set(0);
+                                                            focus_find_match(0, &q_case, true, next);
+                                                        },
+                                                        "Aa"
+                                                    }
+                                                    if !q.is_empty() {
+                                                        span { class: "text-[11px] text-muted-foreground tabular-nums shrink-0 px-1",
+                                                            "{display_idx}/{matches}"
                                                         }
                                                     }
+                                                    if matches > 0 {
+                                                        div { class: "flex items-center gap-0.5 shrink-0",
+                                                            Button {
+                                                                variant: ButtonVariant::Ghost,
+                                                                size: ButtonSize::IconSm,
+                                                                title: "Previous match (Shift+Enter)",
+                                                                class: "h-6 w-6 text-muted-foreground hover:text-foreground",
+                                                                onclick: move |_| {
+                                                                    let prev_idx = (cur_idx + matches - 1) % matches;
+                                                                    state.find_in_note_index.set(prev_idx);
+                                                                    focus_find_match(prev_idx, &q_prev, false, match_case);
+                                                                },
+                                                                ArrowLeftIcon { size: 12 }
+                                                            }
+                                                            Button {
+                                                                variant: ButtonVariant::Ghost,
+                                                                size: ButtonSize::IconSm,
+                                                                title: "Next match (Enter)",
+                                                                class: "h-6 w-6 text-muted-foreground hover:text-foreground",
+                                                                onclick: move |_| {
+                                                                    let next_idx = (cur_idx + 1) % matches;
+                                                                    state.find_in_note_index.set(next_idx);
+                                                                    focus_find_match(next_idx, &q_next, true, match_case);
+                                                                },
+                                                                ArrowRightIcon { size: 12 }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Button {
+                                                    variant: ButtonVariant::Ghost,
+                                                    size: ButtonSize::IconSm,
+                                                    class: "h-6 w-6 text-muted-foreground hover:text-foreground",
+                                                    onclick: move |_| state.find_in_note_open.set(false),
+                                                    CloseIcon { size: 13 }
                                                 }
                                             }
-                                            Button {
-                                                variant: ButtonVariant::Ghost,
-                                                size: ButtonSize::IconSm,
-                                                class: "h-6 w-6 text-muted-foreground hover:text-foreground",
-                                                onclick: move |_| state.find_in_note_open.set(false),
-                                                CloseIcon { size: 13 }
+                                            if replace_open && editable_doc {
+                                                div { class: "flex items-center gap-1.5 pl-7 max-w-xl",
+                                                    input {
+                                                        r#type: "text",
+                                                        placeholder: "Replace with...",
+                                                        class: "flex-1 h-7 rounded border border-border/60 bg-background/80 px-2 text-xs text-foreground focus:outline-none focus:border-primary",
+                                                        value: "{replace_val}",
+                                                        oninput: move |e| state.find_replace_text.set(e.value()),
+                                                        onkeydown: move |e: KeyboardEvent| {
+                                                            if e.key() == Key::Escape {
+                                                                state.find_in_note_open.set(false);
+                                                            }
+                                                        },
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        disabled: matches == 0,
+                                                        class: "h-7 px-2.5 rounded border border-border bg-background/80 text-[11px] font-medium text-foreground hover:bg-accent disabled:opacity-40 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            if matches > 0 {
+                                                                state.push_note_undo();
+                                                                let updated = replace_nth_match(
+                                                                    &(state.active_note_content)(),
+                                                                    &q_rep,
+                                                                    &rep_one,
+                                                                    cur_idx,
+                                                                    match_case,
+                                                                );
+                                                                state.active_note_content.set(updated);
+                                                                state.is_dirty.set(true);
+                                                            }
+                                                        },
+                                                        "Replace"
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        disabled: matches == 0,
+                                                        class: "h-7 px-2.5 rounded border border-border bg-background/80 text-[11px] font-medium text-foreground hover:bg-accent disabled:opacity-40 cursor-pointer",
+                                                        onclick: move |_| {
+                                                            if matches > 0 {
+                                                                state.push_note_undo();
+                                                                let updated = replace_all_matches(
+                                                                    &(state.active_note_content)(),
+                                                                    &q_rep_all,
+                                                                    &rep_all,
+                                                                    match_case,
+                                                                );
+                                                                state.active_note_content.set(updated);
+                                                                state.find_in_note_index.set(0);
+                                                                state.is_dirty.set(true);
+                                                            }
+                                                        },
+                                                        "Replace All"
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
+                            if let Some(sec_rel) = (state.secondary_note_path)() {
+                                div { class: "flex-1 flex min-h-0 overflow-hidden",
+                                    div { class: "w-1/2 h-full flex flex-col min-h-0 border-r border-border",
+                                        if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
+                                            CanvasView {}
+                                        } else {
+                                            DocumentView {}
+                                        }
+                                    }
+                                    SecondarySplitPane { rel_path: sec_rel }
+                                }
+                            } else if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
                                 CanvasView {}
                             } else {
                                 DocumentView {}
@@ -698,7 +867,117 @@ pub fn Home() -> Element {
     }
 }
 
-fn focus_find_match(idx: usize, query: &str, forward: bool) {
+#[component]
+fn SecondarySplitPane(rel_path: std::path::PathBuf) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let title = rel_path
+        .file_stem()
+        .or_else(|| rel_path.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or("Note")
+        .to_string();
+    let content = (state.vault)()
+        .and_then(|info| std::fs::read_to_string(info.root_path.join(&rel_path)).ok())
+        .unwrap_or_default();
+    let open_rel = rel_path.clone();
+
+    rsx! {
+        div { class: "w-1/2 h-full flex flex-col min-h-0 bg-background/80",
+            div { class: "h-8 shrink-0 px-3 border-b border-border/60 bg-muted/20 flex items-center justify-between gap-2 text-xs",
+                span { class: "truncate font-medium text-foreground", "{title}" }
+                div { class: "flex items-center gap-1 shrink-0",
+                    button {
+                        r#type: "button",
+                        class: "rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                        onclick: move |_| state.open_note(open_rel.clone()),
+                        "Focus"
+                    }
+                    button {
+                        r#type: "button",
+                        title: "Close split pane",
+                        class: "h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                        onclick: move |_| state.secondary_note_path.set(None),
+                        CloseIcon { size: 12 }
+                    }
+                }
+            }
+            div { class: "flex-1 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap font-mono",
+                "{content}"
+            }
+        }
+    }
+}
+
+fn count_find_matches(content: &str, query: &str, match_case: bool) -> usize {
+    let q = query.trim();
+    if q.is_empty() {
+        return 0;
+    }
+    if match_case {
+        content.matches(q).count()
+    } else {
+        content.to_ascii_lowercase().matches(&q.to_ascii_lowercase()).count()
+    }
+}
+
+fn find_match_ranges(content: &str, query: &str, match_case: bool) -> Vec<(usize, usize)> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    if match_case {
+        content.match_indices(q).map(|(i, m)| (i, i + m.len())).collect()
+    } else {
+        let lower_c = content.to_ascii_lowercase();
+        let lower_q = q.to_ascii_lowercase();
+        lower_c
+            .match_indices(&lower_q)
+            .filter_map(|(i, _)| content.get(i..i + q.len()).map(|_| (i, i + q.len())))
+            .collect()
+    }
+}
+
+fn replace_nth_match(
+    content: &str,
+    query: &str,
+    replacement: &str,
+    idx: usize,
+    match_case: bool,
+) -> String {
+    let ranges = find_match_ranges(content, query, match_case);
+    if ranges.is_empty() {
+        return content.to_string();
+    }
+    let (start, end) = ranges[idx % ranges.len()];
+    let mut out = String::with_capacity(content.len() + replacement.len());
+    out.push_str(&content[..start]);
+    out.push_str(replacement);
+    out.push_str(&content[end..]);
+    out
+}
+
+fn replace_all_matches(
+    content: &str,
+    query: &str,
+    replacement: &str,
+    match_case: bool,
+) -> String {
+    let ranges = find_match_ranges(content, query, match_case);
+    if ranges.is_empty() {
+        return content.to_string();
+    }
+    let mut out = String::with_capacity(content.len());
+    let mut last = 0;
+    for (start, end) in ranges {
+        out.push_str(&content[last..start]);
+        out.push_str(replacement);
+        last = end;
+    }
+    out.push_str(&content[last..]);
+    out
+}
+
+fn focus_find_match(idx: usize, query: &str, forward: bool, match_case: bool) {
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return;
@@ -707,6 +986,7 @@ fn focus_find_match(idx: usize, query: &str, forward: bool) {
         return;
     };
     let backwards = if forward { "false" } else { "true" };
+    let case_flag = if match_case { "true" } else { "false" };
     let js = format!(
         r#"requestAnimationFrame(() => {{
             const marks = document.querySelectorAll('[data-find-match="true"]');
@@ -721,8 +1001,26 @@ fn focus_find_match(idx: usize, query: &str, forward: bool) {
                 target.classList.remove('bg-yellow-400/35');
                 target.classList.add('bg-orange-500/80', 'text-white', 'ring-1', 'ring-orange-400');
                 target.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
-            }} else if (window.find) {{
-                window.find({json_q}, false, {backwards}, true, false, false, false);
+            }}
+            const ta = document.querySelector('textarea[data-note-editor="true"]');
+            if (ta && typeof ta.value === 'string') {{
+                const q = {json_q};
+                const hay = {case_flag} ? ta.value : ta.value.toLowerCase();
+                const needle = {case_flag} ? q : q.toLowerCase();
+                const positions = [];
+                let pos = 0;
+                while (needle.length > 0) {{
+                    const found = hay.indexOf(needle, pos);
+                    if (found === -1) break;
+                    positions.push(found);
+                    pos = found + needle.length;
+                }}
+                if (positions.length > 0) {{
+                    const start = positions[{idx} % positions.length];
+                    ta.setSelectionRange(start, start + q.length);
+                }}
+            }} else if (marks.length === 0 && window.find) {{
+                window.find({json_q}, {case_flag}, {backwards}, true, false, false, false);
             }}
         }});"#
     );

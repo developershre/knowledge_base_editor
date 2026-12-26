@@ -1,906 +1,886 @@
-# Markdown Editor Engine
-## AI Development & Implementation Specification
 
-**Module:** Markdown Editor  
-**Framework:** Rust + Dioxus 0.7.x  
-**Editor Engine:** CodeMirror 6  
-**Markdown Parser:** pulldown-cmark  
-**Integration:** Dioxus Desktop WebView
+---
+title: Markdown Complete Test Document
+author: Developer
+date: 2026-12-26
+tags:
+  - markdown
+  - testing
+  - editor
+  - rendering
+description: A comprehensive Markdown rendering and editing test.
+---
+
+# Markdown Complete Test Document
+
+> A comprehensive document to test Markdown parsing, editing, preview, formatting, and exporting.
+>
+> **Purpose:** Test every major Markdown feature supported by your application.
 
 ---
 
-# 1. Objective
-
-Develop a powerful, modern Markdown editor inspired by the editing experience of Obsidian.
-
-The editor must provide a seamless writing experience with real-time Markdown formatting, syntax highlighting, document rendering, and editing controls.
-
-The editor should not behave like a basic textarea.
-
-It must support multiple editing modes, intelligent Markdown formatting, keyboard shortcuts, cursor-aware editing, and a polished writing experience.
-
-The editor should be developed as an independent, reusable module.
-
-Do not implement the following as part of this module:
-
-- Vault management.
-- File explorer.
-- Folder management.
-- Note graph.
-- Global search.
-- Backlink database.
-- Application settings.
-- Application-level navigation.
-
-The editor receives Markdown content and returns updated Markdown content. File persistence is handled by the parent application.
-
-# 2. Technology Stack
-
-| Technology | Purpose |
-|---|---|
-| Rust | Editor integration and commands |
-| Dioxus 0.7.x | Editor component and UI |
-| CodeMirror 6 | Main text editing engine |
-| JavaScript | CodeMirror initialization and interaction |
-| pulldown-cmark | Markdown parsing |
-| HTML/CSS | Rendered Markdown presentation |
-| serde | Editor configuration and communication |
-
-## 2.1 CodeMirror 6
-
-CodeMirror 6 is the primary editing engine.
-
-Do not implement cursor management, text selection, undo/redo, or text editing manually.
-
-Use its existing extensions wherever possible.
-
-Required extensions:
-
-- `@codemirror/state`
-- `@codemirror/view`
-- `@codemirror/commands`
-- `@codemirror/language`
-- `@codemirror/lang-markdown`
-- `@codemirror/autocomplete`
-- `@codemirror/search`
-
-Use a proper JavaScript bundling process to package the editor assets locally.
-
-Do not load editor dependencies from a CDN.
-
-# 3. Editing Modes
-
-The editor must support three modes.
-
-## 3.1 Source Mode
-
-Display the original Markdown syntax.
-
-Example:
-
-```markdown
-# Hello World
-
-This is **important**.
-
-- First item
-- Second item
-
-> Important information
-```
-
-Requirements:
-
-- Display Markdown syntax.
-- Highlight Markdown tokens.
-- Preserve indentation.
-- Support normal text editing.
-- Support keyboard shortcuts.
-- Support line wrapping.
-- Support undo and redo.
-
-The editor must never automatically remove Markdown syntax in this mode.
-
-## 3.2 Live Preview Mode
-
-This is the primary editing mode.
-
-Render Markdown formatting directly inside the editing surface while preserving the ability to edit the underlying Markdown.
-
-Example source:
-
-```markdown
-# My Notes
-
-This is **important** text.
-
-I am learning `Rust`.
-```
-
-Expected visual appearance:
-
-- `# My Notes` appears as a formatted heading.
-- `**important**` appears as bold text.
-- `` `Rust` `` appears as inline code.
-
-Requirements:
-
-- Formatting should update while typing.
-- Markdown syntax should be visually hidden or de-emphasized when appropriate.
-- Clicking formatted content must allow editing.
-- Cursor positioning must remain accurate.
-- Text selection must work naturally.
-- Formatting must not destroy the original Markdown.
-- The editor must not replace the document with generated HTML.
-
-Use CodeMirror decorations, syntax trees, and appropriate editor extensions to implement inline formatting.
-
-Do not implement Live Preview by continuously replacing the editing surface with HTML.
-
-The original Markdown document must remain the authoritative editor state.
-
-## 3.3 Reading Mode
-
-Display fully rendered Markdown without editing controls.
-
-Requirements:
-
-- Render headings.
-- Render paragraphs.
-- Render lists.
-- Render tables.
-- Render blockquotes.
-- Render images.
-- Render links.
-- Render code blocks.
-- Render horizontal rules.
-- Render task lists.
-
-Reading Mode must be read-only.
-
-Use pulldown-cmark to generate the rendered document.
-
-Sanitize or safely constrain generated HTML before displaying it.
-
-# 4. Markdown Support
-
-Implement standard Markdown functionality.
-
-## 4.1 Text Formatting
-
-Support:
-
-```markdown
-**Bold**
-
-*Italic*
-
-~~Strikethrough~~
-
-`Inline Code`
+# 1. Headings
 
 # Heading 1
-
 ## Heading 2
-
 ### Heading 3
+#### Heading 4
+##### Heading 5
+###### Heading 6
 
-> Blockquote
+Normal paragraph after headings.
+
+---
+
+# 2. Text Formatting
+
+This is a normal paragraph.
+
+**This is bold text.**
+
+__This is also bold text.__
+
+*This is italic text.*
+
+_This is also italic text._
+
+***This is bold and italic text.***
+
+___This is also bold and italic text.___
+
+~~This text is deleted.~~
+
+This is `inline code`.
+
+This is <u>underlined text</u> using HTML.
+
+This is <mark>highlighted text</mark>.
+
+This is <small>small text</small>.
+
+This is <sub>subscript</sub> and this is <sup>superscript</sup>.
+
+This is a paragraph with **bold**, *italic*, ~~deleted~~, and `code` together.
+
+---
+
+# 3. Paragraphs and Line Breaks
+
+This is the first paragraph.
+
+This is the second paragraph.
+
+This is the third paragraph.
+
+This line ends with two spaces.  
+This line should appear below the previous line.
+
+This is another paragraph.
+
+---
+
+# 4. Blockquotes
+
+> This is a simple blockquote.
+
+> This is a multiline blockquote.
+>
+> It contains multiple paragraphs.
+
+> Nested blockquote:
+>
+> > This is a nested blockquote.
+> >
+> > > This is a third-level blockquote.
+
+> Blockquote with formatting:
+>
+> **Important:** Read the documentation.
+>
+> - First point
+> - Second point
+
+---
+
+# 5. Lists
+
+## Unordered List
+
+- Apple
+- Banana
+- Orange
+- Mango
+
+## Different Unordered List Markers
+
+* First item
+* Second item
+* Third item
+
++ First item
++ Second item
++ Third item
+
+## Ordered List
+
+1. Introduction
+2. Installation
+3. Configuration
+4. Development
+5. Deployment
+
+## Nested Lists
+
+1. Frontend
+   - React
+   - Vue
+   - Angular
+2. Backend
+   - Node.js
+   - Rust
+   - Python
+3. Database
+   - SQLite
+   - PostgreSQL
+   - MongoDB
+
+## Task Lists
+
+- [x] Create project
+- [x] Setup dependencies
+- [ ] Implement editor
+- [ ] Implement preview
+- [ ] Add export functionality
+
+## Nested Task Lists
+
+- [x] Frontend
+  - [x] Sidebar
+  - [x] Toolbar
+  - [ ] Editor
+- [ ] Backend
+  - [ ] Database
+  - [ ] File management
+
+---
+
+# 6. Links
+
+## Standard Links
+
+[Google](https://www.google.com)
+
+[GitHub](https://github.com "GitHub Website")
+
+<https://www.example.com>
+
+<developer@example.com>
+
+## Reference Links
+
+[OpenAI][openai]
+
+[GitHub][github]
+
+[OpenAI][openai]
+
+[openai]: https://openai.com "OpenAI"
+[github]: https://github.com "GitHub"
+
+## Relative Links
+
+[Open another file](./another-file.md)
+
+[Open images folder](./images/)
+
+## Anchor Links
+
+[Go to Code Examples](#8-code-blocks)
+
+---
+
+# 7. Images
+
+## Standard Image
+
+![Sample Image](https://placehold.co/800x400/png)
+
+## Image with Title
+
+![Placeholder Image](https://placehold.co/400x200 "Sample Image")
+
+## Linked Image
+
+[![GitHub](https://placehold.co/200x100/png)](https://github.com)
+
+## Reference Image
+
+![Demo Image][demo-image]
+
+[demo-image]: https://placehold.co/300x150/png "Reference Image"
+
+---
+
+# 8. Code Blocks
+
+## Inline Code
+
+Use `println!("Hello World")` to print text in Rust.
+
+## Plain Code
+
+```
+This is a plain code block.
+No language specified.
 ```
 
-Also support:
+## JavaScript
 
-- Heading levels 1–6.
-- Nested formatting.
-- Horizontal rules.
-- Paragraphs.
-- Line breaks.
-- Escaped Markdown characters.
+```javascript
+function greet(name) {
+    return `Hello, ${name}!`;
+}
 
-## 4.2 Lists
-
-Support unordered lists:
-
-```markdown
-- Item one
-- Item two
-  - Nested item
+console.log(greet("Developer"));
 ```
 
-Support ordered lists:
+## TypeScript
 
-```markdown
-1. First
-2. Second
-3. Third
+```typescript
+interface User {
+    id: number;
+    name: string;
+    email: string;
+}
+
+const user: User = {
+    id: 1,
+    name: "John",
+    email: "john@example.com"
+};
 ```
 
-Support task lists:
+## Rust
 
-```markdown
-- [ ] Pending task
-- [x] Completed task
-```
-
-Requirements:
-
-- Automatic list continuation.
-- Automatic indentation.
-- Nested lists.
-- Task checkbox rendering.
-- Keyboard-based list creation.
-
-## 4.3 Links
-
-Support standard Markdown links:
-
-```markdown
-[OpenAI](https://openai.com)
-```
-
-Support internal wiki-style links as a custom Markdown extension:
-
-```markdown
-[[Rust]]
-[[JavaScript]]
-[[Programming Languages|Programming]]
-```
-
-For this editor module, wiki links must be represented and styled correctly.
-
-Actual note resolution will be provided by the parent application.
-
-## 4.4 Images
-
-Support:
-
-```markdown
-![Image description](Attachments/image.png)
-```
-
-Requirements:
-
-- Render local images in Reading Mode.
-- Display image previews where supported in Live Preview.
-- Preserve the original Markdown image syntax.
-- Support image alt text.
-- Support image resizing metadata only if a documented syntax is established.
-
-## 4.5 Tables
-
-Support Markdown tables:
-
-```markdown
-| Name | Language |
-|---|---|
-| Rust | Systems |
-| JavaScript | Web |
-```
-
-Requirements:
-
-- Syntax highlighting in Source Mode.
-- Proper rendering in Reading Mode.
-- Natural editing of table cells.
-- Preserve Markdown table syntax.
-
-A dedicated table editing interface can be added later.
-
-## 4.6 Code Blocks
-
-Support fenced code blocks:
-
-````markdown
 ```rust
 fn main() {
-    println!("Hello World");
-}
-```
-````
-
-Requirements:
-
-- Syntax highlighting.
-- Language identification.
-- Multiple programming languages.
-- Code block rendering.
-- Preserve original code.
-- Horizontal scrolling or appropriate wrapping.
-- Copy code functionality in Reading Mode.
-
-Prioritize:
-
-- Rust.
-- JavaScript.
-- TypeScript.
-- Python.
-- HTML.
-- CSS.
-- JSON.
-- SQL.
-- Bash.
-- Markdown.
-
-Use CodeMirror language extensions where available.
-
-# 5. Editor Toolbar
-
-Create a formatting toolbar.
-
-Required actions:
-
-| Action | Function |
-|---|---|
-| Heading | Insert or change heading |
-| Bold | Toggle bold formatting |
-| Italic | Toggle italic formatting |
-| Strikethrough | Toggle strikethrough |
-| Inline Code | Toggle inline code |
-| Link | Insert Markdown link |
-| Image | Insert image Markdown |
-| Quote | Insert blockquote |
-| Unordered List | Create bullet list |
-| Ordered List | Create numbered list |
-| Task List | Create checkbox |
-| Code Block | Insert fenced code block |
-| Table | Insert Markdown table |
-| Horizontal Rule | Insert divider |
-
-Toolbar actions must operate on the current editor selection.
-
-Do not simply append Markdown syntax to the end of the document.
-
-For example, when the user selects:
-
-```text
-Hello World
-```
-
-and presses Bold, the result should become:
-
-```markdown
-**Hello World**
-```
-
-When no text is selected, the editor should insert formatting markers and position the cursor appropriately.
-
-# 6. Keyboard Shortcuts
-
-Implement standard editing shortcuts.
-
-| Shortcut | Action |
-|---|---|
-| Ctrl + B | Bold |
-| Ctrl + I | Italic |
-| Ctrl + K | Insert link |
-| Ctrl + Shift + X | Strikethrough |
-| Ctrl + Z | Undo |
-| Ctrl + Y | Redo |
-| Ctrl + A | Select all |
-| Ctrl + F | Find |
-| Ctrl + H | Replace |
-| Tab | Indent or list continuation |
-| Shift + Tab | Outdent |
-| Ctrl + Enter | Contextual line/document action |
-
-Use platform-aware shortcuts where necessary.
-
-Do not override common operating system shortcuts unnecessarily.
-
-# 7. Editor Interface
-
-Create a clean, minimal writing interface.
-
-The editor should have the following structure:
-
-```text
-+----------------------------------------------------+
-| Editor Toolbar                                     |
-|----------------------------------------------------|
-|                                                    |
-|                                                    |
-|                  EDITOR AREA                       |
-|                                                    |
-|                                                    |
-|                                                    |
-|                                                    |
-|----------------------------------------------------|
-| Word Count | Character Count | Line | Column | Mode|
-+----------------------------------------------------+
-```
-
-## 7.1 Editor Area
-
-Requirements:
-
-- Comfortable writing width.
-- Configurable font size.
-- Configurable line height.
-- Appropriate paragraph spacing.
-- Smooth scrolling.
-- Line wrapping.
-- Consistent cursor appearance.
-- Text selection.
-- Focus management.
-
-## 7.2 Status Bar
-
-Display:
-
-- Word count.
-- Character count.
-- Line count.
-- Current cursor line.
-- Current cursor column.
-- Current editing mode.
-- Markdown language indicator.
-
-Counts must update efficiently without unnecessary full-document processing on every UI render.
-
-## 7.3 Themes
-
-Support at least:
-
-- Light theme.
-- Dark theme.
-
-Theme requirements:
-
-- Editor background.
-- Text color.
-- Cursor color.
-- Selection color.
-- Heading styles.
-- Bold and italic styles.
-- Inline code styles.
-- Code block styles.
-- Link colors.
-- Blockquote styling.
-- Syntax highlighting colors.
-
-Keep editor theme definitions separate from the parent application's theme system.
-
-# 8. Editor Architecture
-
-Use a modular structure.
-
-```text
-src/
-└── editor/
-    ├── mod.rs
-    ├── component.rs
-    ├── state.rs
-    ├── config.rs
-    ├── events.rs
-    ├── commands.rs
-    ├── markdown.rs
-    ├── renderer.rs
-    ├── bridge.rs
-    └── extensions.rs
-
-assets/
-└── editor/
-    ├── editor.js
-    ├── editor.css
-    ├── themes/
-    │   ├── light.css
-    │   └── dark.css
-    └── vendor/
-        └── bundled editor dependencies
-```
-
-JavaScript source may be maintained separately and bundled into local application assets.
-
-## 8.1 Component Responsibilities
-
-### component.rs
-
-Provides the reusable Dioxus editor component.
-
-Responsibilities:
-
-- Render the editor container.
-- Initialize the editor.
-- Receive initial Markdown content.
-- Receive configuration.
-- Display editor state.
-- Handle component lifecycle.
-
-### state.rs
-
-Maintain Rust-side editor state.
-
-Suggested structure:
-
-```rust
-pub struct EditorState {
-    pub content: String,
-    pub mode: EditorMode,
-    pub word_count: usize,
-    pub character_count: usize,
-    pub cursor_line: usize,
-    pub cursor_column: usize,
-    pub is_dirty: bool,
+    let message = "Hello, Markdown!";
+    println!("{}", message);
 }
 ```
 
-### config.rs
+## Python
 
-Maintain editor configuration.
+```python
+def fibonacci(n):
+    if n <= 1:
+        return n
 
-```rust
-pub struct EditorConfig {
-    pub font_size: u16,
-    pub line_height: f32,
-    pub line_wrapping: bool,
-    pub show_line_numbers: bool,
-    pub spellcheck: bool,
+    return fibonacci(n - 1) + fibonacci(n - 2)
+
+for i in range(10):
+    print(fibonacci(i))
+```
+
+## SQL
+
+```sql
+SELECT
+    employee_id,
+    employee_name,
+    department
+FROM employees
+WHERE status = 'ACTIVE'
+ORDER BY employee_name ASC;
+```
+
+## JSON
+
+```json
+{
+    "application": "Markdown Editor",
+    "version": "1.0.0",
+    "features": [
+        "Live Preview",
+        "Syntax Highlighting",
+        "Export"
+    ],
+    "enabled": true
 }
 ```
 
-### events.rs
+## HTML
 
-Define communication events between JavaScript and Rust.
-
-Examples:
-
-- ContentChanged.
-- CursorMoved.
-- SelectionChanged.
-- ModeChanged.
-- EditorFocused.
-- EditorBlurred.
-- EditorReady.
-
-### commands.rs
-
-Provide editing commands.
-
-Examples:
-
-- ToggleBold.
-- ToggleItalic.
-- InsertLink.
-- InsertImage.
-- InsertCodeBlock.
-- InsertHeading.
-- ToggleList.
-- Undo.
-- Redo.
-
-### markdown.rs
-
-Handle Markdown-related processing.
-
-Responsibilities:
-
-- Markdown parsing.
-- Markdown validation where applicable.
-- Markdown-to-HTML conversion.
-- Custom Markdown syntax support.
-- HTML sanitization integration.
-
-### bridge.rs
-
-Handle communication between CodeMirror JavaScript and Rust.
-
-Define clear message structures.
-
-Avoid uncontrolled two-way synchronization that can cause editor content to reset or lose cursor position.
-
-# 9. JavaScript and Rust Integration
-
-CodeMirror runs inside the Dioxus desktop WebView.
-
-The JavaScript editor instance must be initialized once per editor instance.
-
-The integration must provide these operations:
-
-```text
-initializeEditor()
-setContent()
-getContent()
-setMode()
-setTheme()
-executeCommand()
-setReadOnly()
-destroyEditor()
+```html
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Markdown Test</title>
+</head>
+<body>
+    <h1>Hello World</h1>
+</body>
+</html>
 ```
 
-These are conceptual API operations; implement them using the actual supported Dioxus desktop communication mechanisms.
+## CSS
 
-Important rules:
-
-1. Never recreate the editor on every Dioxus render.
-2. Never reset the document on every Rust state update.
-3. Preserve cursor position during configuration changes.
-4. Avoid sending the entire document to Rust after every individual keystroke.
-5. Debounce content synchronization where appropriate.
-6. Ensure pending changes are delivered before editor destruction.
-7. Prevent infinite synchronization loops.
-8. Handle editor initialization and teardown correctly.
-
-Use incremental transactions for editor-side changes wherever possible.
-
-The Rust application must receive content changes in a predictable manner.
-
-# 10. Markdown Rendering Pipeline
-
-Use separate editing and reading pipelines.
-
-```text
-              MARKDOWN SOURCE
-                     |
-          +----------+----------+
-          |                     |
-      EDITING MODE          READING MODE
-          |                     |
-       CodeMirror           Rust Parser
-          |                     |
-    Syntax Tree             pulldown-cmark
-          |                     |
-     Decorations            HTML Output
-          |                     |
-     Live Preview           HTML Sanitizer
-          |                     |
-     Editor View             Rendered View
+```css
+.container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
 ```
 
-Important:
+## Bash
 
-- Do not use generated HTML as the editing document.
-- Do not lose Markdown formatting during mode switching.
-- Switching modes must preserve the source content.
-- Markdown rendering must handle malformed or incomplete input safely.
-- Raw HTML must be sanitized or explicitly controlled.
-- Avoid expensive full-document rendering during every keystroke.
+```bash
+#!/bin/bash
 
-# 11. Editor Performance
+echo "Starting application..."
+cargo build --release
+echo "Build completed!"
+```
 
-Performance is important, especially for large Markdown documents.
+## Diff
 
-Requirements:
+```diff
+- const version = "0.9.0";
++ const version = "1.0.0";
+```
 
-- Avoid unnecessary Dioxus rerenders.
-- Keep CodeMirror state inside its own editor instance.
-- Use incremental document updates.
-- Debounce Rust synchronization.
-- Avoid reparsing the entire document on every keystroke.
-- Use background processing for expensive operations.
-- Avoid blocking the UI thread.
-- Clean up JavaScript editor instances when components are destroyed.
+---
 
-Test documents of different sizes:
+# 9. Tables
 
-| Document Size | Expected Behavior |
+## Basic Table
+
+| Name | Age | Country |
+|---|---|---|
+| John | 25 | USA |
+| Alice | 30 | UK |
+| Rahul | 22 | India |
+
+## Alignment
+
+| Left Aligned | Center Aligned | Right Aligned |
+|:---|:---:|---:|
+| Left | Center | Right |
+| Text | Text | Text |
+| 100 | 200 | 300 |
+
+## Table with Formatting
+
+| Feature | Description | Status |
+|---|---|---|
+| **Editor** | Markdown editing | Complete |
+| *Preview* | Live rendering | In Progress |
+| `Export` | PDF generation | Pending |
+
+## Larger Table
+
+| ID | Product | Category | Price | Quantity | Available |
+|---|---|---|---:|---:|---|
+| 001 | Laptop | Electronics | 55000 | 5 | Yes |
+| 002 | Keyboard | Accessories | 1200 | 20 | Yes |
+| 003 | Mouse | Accessories | 500 | 50 | No |
+| 004 | Monitor | Electronics | 15000 | 10 | Yes |
+
+---
+
+# 10. Horizontal Rules
+
+First section.
+
+---
+
+Second section.
+
+***
+
+Third section.
+
+___
+
+Fourth section.
+
+---
+
+# 11. Escaping Special Characters
+
+\*Not italic text\*
+
+\**Not bold text\**
+
+\# Not a heading
+
+\[Not a link](https://example.com)
+
+\`Not inline code\`
+
+Characters: \* \_ \# \+ \- \. \! \| \{ \}
+
+---
+
+# 12. Mathematical Expressions
+
+## Inline Mathematics
+
+Einstein's equation: $E = mc^2$
+
+Pythagorean theorem: $a^2 + b^2 = c^2$
+
+Quadratic formula: $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$
+
+## Block Mathematics
+
+### Quadratic Formula
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+### Summation
+
+$$
+\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+$$
+
+### Integral
+
+$$
+\int_{0}^{1} x^2 \, dx = \frac{1}{3}
+$$
+
+### Matrix
+
+$$
+A =
+\begin{bmatrix}
+1 & 2 & 3 \\
+4 & 5 & 6 \\
+7 & 8 & 9
+\end{bmatrix}
+$$
+
+### Greek Letters
+
+$$
+\alpha + \beta + \gamma = \theta
+$$
+
+### Limits
+
+$$
+\lim_{x \to 0} \frac{\sin x}{x} = 1
+$$
+
+### Derivatives
+
+$$
+\frac{d}{dx}(x^2) = 2x
+$$
+
+---
+
+# 13. Mermaid Diagrams
+
+## Flowchart
+
+```mermaid
+flowchart TD
+    A([Start]) --> B[Initialize Application]
+    B --> C{Database Available?}
+    C -->|Yes| D[Load Dashboard]
+    C -->|No| E[Show Error]
+    E --> B
+    D --> F([End])
+```
+
+## Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Frontend
+    participant API as Backend
+    participant DB as Database
+
+    User->>UI: Login
+    UI->>API: Send Credentials
+    API->>DB: Validate User
+    DB-->>API: User Found
+    API-->>UI: Return JWT
+    UI-->>User: Login Successful
+```
+
+## Class Diagram
+
+```mermaid
+classDiagram
+    class User {
+        +int id
+        +String name
+        +login()
+        +logout()
+    }
+
+    class Project {
+        +int id
+        +String title
+        +create()
+    }
+
+    class Task {
+        +int id
+        +String title
+        +complete()
+    }
+
+    User "1" --> "*" Project
+    Project "1" --> "*" Task
+```
+
+## Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    USER ||--o{ PROJECT : creates
+    PROJECT ||--o{ TASK : contains
+
+    USER {
+        int id PK
+        string name
+        string email
+    }
+
+    PROJECT {
+        int id PK
+        string title
+        int user_id FK
+    }
+
+    TASK {
+        int id PK
+        string title
+        string status
+    }
+```
+
+## State Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> Pending : Submit
+    Pending --> Approved : Approve
+    Pending --> Rejected : Reject
+    Rejected --> Draft : Edit
+    Approved --> Completed
+    Completed --> [*]
+```
+
+## Gantt Chart
+
+```mermaid
+gantt
+    title Development Timeline
+    dateFormat YYYY-MM-DD
+
+    section Planning
+    Requirements :done, a1, 2026-12-01, 3d
+    Design :done, a2, after a1, 4d
+
+    section Development
+    Backend :active, b1, 2026-12-08, 7d
+    Frontend :b2, after b1, 10d
+
+    section Testing
+    Testing :c1, after b2, 4d
+```
+
+## Pie Chart
+
+```mermaid
+pie showData
+    title Development Time
+    "Frontend" : 40
+    "Backend" : 35
+    "Testing" : 15
+    "Documentation" : 10
+```
+
+## Git Graph
+
+```mermaid
+gitGraph
+    commit id: "Initial Commit"
+    commit id: "Add Database"
+    branch feature
+    checkout feature
+    commit id: "Add Editor"
+    commit id: "Add Preview"
+    checkout main
+    merge feature
+    commit id: "Release v1.0"
+```
+
+---
+
+# 14. HTML Elements
+
+## Details and Summary
+
+<details>
+<summary>Click to expand</summary>
+
+This is hidden content.
+
+You can include:
+
+- Lists
+- **Bold text**
+- Links
+
+</details>
+
+## Keyboard Input
+
+Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save.
+
+Press <kbd>Ctrl</kbd> + <kbd>Z</kbd> to undo.
+
+## Abbreviation
+
+The <abbr title="HyperText Markup Language">HTML</abbr> standard is used for web documents.
+
+## Superscript and Subscript
+
+Water: H<sub>2</sub>O
+
+Square: X<sup>2</sup>
+
+## Progress
+
+<progress value="70" max="100">70%</progress>
+
+## Definition List
+
+<dl>
+    <dt>Markdown</dt>
+    <dd>A lightweight markup language.</dd>
+
+    <dt>Mermaid</dt>
+    <dd>A text-based diagramming tool.</dd>
+
+    <dt>LaTeX</dt>
+    <dd>A typesetting system for mathematical expressions.</dd>
+</dl>
+
+---
+
+# 15. Footnotes
+
+Markdown is a lightweight markup language.[^1]
+
+It supports formatting and structured documents.[^2]
+
+[^1]: Markdown was created by John Gruber.
+[^2]: Extended Markdown implementations add additional features.
+
+---
+
+# 16. Definition Lists
+
+Markdown
+: A lightweight markup language.
+
+Mermaid
+: A diagramming and charting tool.
+
+KaTeX
+: A JavaScript math typesetting library.
+
+---
+
+# 17. Admonitions / Callouts
+
+> [!NOTE]
+> This is a note callout.
+
+> [!TIP]
+> This is a useful tip.
+
+> [!IMPORTANT]
+> This is important information.
+
+> [!WARNING]
+> Be careful while modifying files.
+
+> [!CAUTION]
+> This operation cannot be undone.
+
+> [!DANGER]
+> This is a dangerous operation.
+
+> [!SUCCESS]
+> Operation completed successfully.
+
+---
+
+# 18. Emoji
+
+:smile: :rocket: :fire: :computer:
+
+😀 😎 🚀 🔥 💻 🎯
+
+---
+
+# 19. Nested Mixed Content
+
+> ## Project Documentation
+>
+> This project contains:
+>
+> 1. Frontend
+>    - Editor
+>    - Preview
+> 2. Backend
+>    - Database
+>    - File System
+>
+> ```rust
+> fn main() {
+>     println!("Hello from nested code!");
+> }
+> ```
+>
+> **End of nested content.**
+
+---
+
+# 20. Long Text and Wrapping
+
+This is a deliberately long paragraph designed to test text wrapping, horizontal overflow, layout behavior, line spacing, word breaking, and the handling of extremely long content in your Markdown renderer. The text should automatically wrap according to the available container width without breaking the overall document layout.
+
+ThisIsAnExtremelyLongWordWithoutAnySpacesToTestHowYourApplicationHandlesLongUnbrokenTextAndWhetherItCausesHorizontalOverflowInTheEditorOrPreview.
+
+---
+
+# 21. Unicode and International Text
+
+English: Hello World
+
+Hindi: नमस्ते दुनिया
+
+Japanese: こんにちは世界
+
+Chinese: 你好，世界
+
+Arabic: مرحبا بالعالم
+
+Russian: Привет мир
+
+Special characters: © ® ™ € £ ¥ ₹
+
+Symbols: → ← ↑ ↓ ↔ ⇒ ⇔ ± × ÷ ≠ ≤ ≥ ∞
+
+---
+
+# 22. Edge Cases
+
+## Empty Heading
+
+##
+
+## Empty List
+
+-
+
+## Consecutive Formatting
+
+***Bold italic text***
+
+## Multiple Blank Lines
+
+
+
+Text after multiple blank lines.
+
+## Empty Link
+
+[]()
+
+## Empty Image
+
+![]()
+
+## Special Table Characters
+
+| Column 1 | Column 2 |
 |---|---|
-| 1 KB | Instant editing |
-| 100 KB | Smooth editing |
-| 500 KB | Responsive editing |
-| 1 MB | Usable editing without major freezes |
-| 5 MB | Performance-tested; optimize if necessary |
+| A \| B | Value |
+| C | D |
 
-These are performance targets, not assumed guarantees.
-
-# 12. Error Handling
-
-Handle:
-
-- Failed editor initialization.
-- Missing JavaScript dependencies.
-- Invalid editor configuration.
-- Unsupported Markdown syntax.
-- Rendering errors.
-- Malformed content.
-- Communication failures.
-- Component destruction during pending updates.
-
-Never silently discard document content.
-
-Provide meaningful error messages and maintain recoverable editor state.
-
-# 13. Testing Requirements
-
-Implement tests for:
-
-## Markdown
-
-- Heading parsing.
-- Text formatting.
-- Nested lists.
-- Task lists.
-- Links.
-- Images.
-- Tables.
-- Code blocks.
-- Blockquotes.
-- Special characters.
-- Unicode text.
-
-## Editor Commands
-
-- Bold selection.
-- Italic selection.
-- Link insertion.
-- Code block insertion.
-- List creation.
-- Undo and redo.
-- Cursor preservation.
-
-## Mode Switching
-
-Test:
+## Repeated Code
 
 ```text
-Source → Live Preview
-Live Preview → Reading
-Reading → Source
 ```
 
-The Markdown content must remain unchanged unless the user edits it.
+## Long Inline Code
 
-## Integration
-
-Test:
-
-- Editor initialization.
-- Content synchronization.
-- Configuration updates.
-- Theme changes.
-- Component destruction.
-- Reinitialization.
-- Large document handling.
+`This is a deliberately long inline code section to test horizontal scrolling and overflow behavior inside paragraphs.`
 
 ---
 
-# 14. Development Phases
+# 23. Document Metadata
 
-Build incrementally. Do not implement every feature simultaneously.
-
-## Phase 1: Basic Editor Engine
-
-Implement:
-
-- CodeMirror 6 integration.
-- Dioxus editor component.
-- Markdown source editing.
-- Basic syntax highlighting.
-- Text selection.
-- Cursor management.
-- Undo and redo.
-- Content retrieval and updates.
-
-**Completion criteria:** A user can edit Markdown content and retrieve the updated source from Rust.
-
-## Phase 2: Markdown Reading Renderer
-
-Implement:
-
-- pulldown-cmark integration.
-- HTML rendering.
-- Sanitization.
-- Headings.
-- Lists.
-- Tables.
-- Images.
-- Links.
-- Code blocks.
-- Blockquotes.
-
-**Completion criteria:** Markdown documents render correctly in a read-only view.
-
-## Phase 3: Live Preview
-
-Implement:
-
-- Markdown syntax tree support.
-- Inline formatting decorations.
-- Cursor-aware formatting.
-- Hidden or de-emphasized Markdown delimiters.
-- Editable formatted content.
-- Seamless mode switching.
-
-**Completion criteria:** Users can edit formatted Markdown without losing the original source.
-
-## Phase 4: Formatting Tools
-
-Implement:
-
-- Formatting toolbar.
-- Markdown commands.
-- Keyboard shortcuts.
-- List automation.
-- Link insertion.
-- Table insertion.
-- Code block insertion.
-
-**Completion criteria:** Toolbar actions correctly modify selected content and preserve cursor position.
-
-## Phase 5: Advanced Editing
-
-Implement:
-
-- Find and replace.
-- Multiple selections.
-- Custom themes.
-- Editor configuration.
-- Spellcheck support.
-- Improved large-document performance.
-
-**Completion criteria:** The editor provides a polished daily writing experience.
+| Property | Value |
+|---|---|
+| Document | Markdown Complete Test |
+| Version | 1.0.0 |
+| Format | Markdown |
+| Encoding | UTF-8 |
+| Created | 2026-12-26 |
+| Status | Testing |
 
 ---
 
-# 15. Development Rules for AI
+# 24. Final Checklist
 
-Follow these rules throughout development.
-
-1. Develop the editor independently of the rest of the application.
-2. Do not implement unrelated application features.
-3. Use Rust for application-side logic.
-4. Use CodeMirror 6 for text editing.
-5. Use Dioxus for the editor interface.
-6. Keep JavaScript limited to CodeMirror integration and necessary WebView interactions.
-7. Avoid unnecessary dependencies.
-8. Prefer existing CodeMirror extensions over custom implementations.
-9. Never use a textarea as the final editor.
-10. Never use generated HTML as the primary editable document.
-11. Preserve Markdown source exactly when no editing operation occurs.
-12. Keep the editor responsive.
-13. Write tests for every major feature.
-14. Document non-obvious architecture decisions.
-15. Do not move to the next phase until the current phase works.
-16. Do not leave placeholder functionality in a phase marked complete.
-17. Verify that all dependencies and APIs are compatible with the selected versions.
-18. Do not introduce Tauri or Electron.
-19. Do not load external JavaScript dependencies at runtime.
-20. Report completed functionality, known limitations, and tests after each phase.
-
-# 16. Definition of Done
-
-The editor module is considered complete when:
-
-- [ ] Markdown Source Mode works.
-- [ ] Live Preview works.
-- [ ] Reading Mode works.
-- [ ] Markdown formatting works.
-- [ ] Lists and task lists work.
-- [ ] Tables render correctly.
-- [ ] Images render correctly.
-- [ ] Code blocks support syntax highlighting.
-- [ ] Formatting toolbar works.
-- [ ] Keyboard shortcuts work.
-- [ ] Undo and redo work.
-- [ ] Cursor position is preserved.
-- [ ] Theme switching works.
-- [ ] Content synchronizes between JavaScript and Rust.
-- [ ] Large documents have been tested.
-- [ ] No external CDN dependency is required.
-- [ ] Tests pass.
-- [ ] The editor can be embedded into the parent Dioxus application.
+- [x] Headings
+- [x] Paragraphs
+- [x] Bold and italic
+- [x] Strikethrough
+- [x] Inline code
+- [x] Blockquotes
+- [x] Nested blockquotes
+- [x] Ordered lists
+- [x] Unordered lists
+- [x] Task lists
+- [x] Links
+- [x] Images
+- [x] Code blocks
+- [x] Syntax highlighting
+- [x] Tables
+- [x] Horizontal rules
+- [x] Escaping
+- [x] LaTeX mathematics
+- [x] Mermaid diagrams
+- [x] HTML elements
+- [x] Footnotes
+- [x] Definition lists
+- [x] Admonitions
+- [x] Emoji
+- [x] Unicode
+- [x] Edge cases
 
 ---
 
-# 17. Initial Instruction to the AI Agent
+# End of Markdown Test
 
-Start by inspecting the existing Rust and Dioxus project structure.
+**If everything renders correctly, your Markdown engine is ready for more advanced testing.**
 
-Do not modify unrelated modules.
-
-First, investigate the compatibility of CodeMirror 6 with the existing Dioxus Desktop WebView integration.
-
-Then implement Phase 1 only.
-
-Before writing code:
-
-1. Explain the proposed editor integration architecture.
-2. Identify the required dependencies.
-3. Explain the JavaScript-to-Rust communication mechanism.
-4. Identify any Dioxus Desktop limitations.
-5. Present the proposed editor component API.
-
-After the architecture is approved, implement the first phase.
-
-Do not skip phases, generate the entire application at once, or claim functionality that has not been tested.
-
-**Final objective:** Build a high-quality, reusable Markdown editor engine that provides an Obsidian-like writing experience while maintaining a clean Rust + Dioxus architecture.
+Last updated: 2026-12-26

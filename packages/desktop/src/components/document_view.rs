@@ -128,21 +128,77 @@ pub fn DocumentView() -> Element {
                                     ..Default::default()
                                 },
                                 on_change: move |updated| {
+                                    state.push_note_undo();
                                     state.active_note_content.set(updated);
                                     state.is_dirty.set(true);
                                 },
                             }
                         } else {
                             textarea {
-                                value: "{content}",
-                                placeholder: "Start writing...",
-                                style: "font-size: {font_size}px;",
-                                class: "flex-1 w-full min-h-[60vh] resize-none bg-transparent text-foreground font-mono leading-relaxed focus:outline-none placeholder:text-muted-foreground/35",
-                                oninput: move |e| {
-                                    state.active_note_content.set(e.value());
-                                    state.is_dirty.set(true);
-                                },
-                            }
+                            "data-note-editor": "true",
+                            value: "{content}",
+                            placeholder: "Start writing...",
+                            style: "font-size: {font_size}px;",
+                            class: if (state.word_wrap)() {
+                                "flex-1 w-full min-h-[65vh] resize-none bg-transparent text-foreground font-mono leading-relaxed focus:outline-none placeholder:text-muted-foreground/35 whitespace-pre-wrap"
+                            } else {
+                                "flex-1 w-full min-h-[65vh] resize-none bg-transparent text-foreground font-mono leading-relaxed focus:outline-none placeholder:text-muted-foreground/35 whitespace-pre overflow-x-auto"
+                            },
+                            oninput: move |e| {
+                                state.push_note_undo();
+                                state.active_note_content.set(e.value());
+                                state.is_dirty.set(true);
+                            },
+                            onkeydown: move |e: KeyboardEvent| {
+                                let ctrl = e.modifiers().ctrl() || e.modifiers().meta();
+                                if e.key() == Key::Tab {
+                                    e.prevent_default();
+                                    let _ = document::eval(
+                                        r#"
+                                        const ta = document.activeElement;
+                                        if (ta && ta.tagName === 'TEXTAREA') {
+                                            const s = ta.selectionStart ?? 0;
+                                            const end = ta.selectionEnd ?? 0;
+                                            ta.setRangeText('  ', s, end, 'end');
+                                            ta.dispatchEvent(new Event('input', { bubbles: true }));
+                                        }
+                                        "#,
+                                    );
+                                } else if ctrl {
+                                    if let Key::Character(ref ch) = e.key() {
+                                        if ch.eq_ignore_ascii_case("b") {
+                                            e.prevent_default();
+                                            let _ = document::eval(
+                                                r#"
+                                                const ta = document.activeElement;
+                                                if (ta && ta.tagName === 'TEXTAREA') {
+                                                    const s = ta.selectionStart ?? 0;
+                                                    const end = ta.selectionEnd ?? 0;
+                                                    const sel = ta.value.slice(s, end);
+                                                    ta.setRangeText('**' + sel + '**', s, end, 'select');
+                                                    ta.dispatchEvent(new Event('input', { bubbles: true }));
+                                                }
+                                                "#,
+                                            );
+                                        } else if ch.eq_ignore_ascii_case("i") {
+                                            e.prevent_default();
+                                            let _ = document::eval(
+                                                r#"
+                                                const ta = document.activeElement;
+                                                if (ta && ta.tagName === 'TEXTAREA') {
+                                                    const s = ta.selectionStart ?? 0;
+                                                    const end = ta.selectionEnd ?? 0;
+                                                    const sel = ta.value.slice(s, end);
+                                                    ta.setRangeText('*' + sel + '*', s, end, 'select');
+                                                    ta.dispatchEvent(new Event('input', { bubbles: true }));
+                                                }
+                                                "#,
+                                            );
+                                        }
+                                    }
+                                }
+                            },
+                        }
                         }
                     }
                 }
@@ -156,11 +212,11 @@ pub fn DocumentView() -> Element {
                     } else {
                         "flex-1 h-full min-h-0"
                     },
-                    ScrollAreaViewport { class: "gpu-layer h-full w-full overflow-y-auto overflow-x-hidden",
+                    ScrollAreaViewport { class: "gpu-layer h-full w-full overflow-y-auto overflow-x-hidden focus:outline-none focus-visible:outline-none focus-visible:ring-0",
                         div {
                             "data-print-note": "true",
                             style: "{width_style} font-size: {font_size}px;",
-                            class: "px-10 py-8 mx-auto min-h-full flex flex-col",
+                            class: "px-10 py-8 mx-auto min-h-full w-full min-w-0 flex flex-col break-words [overflow-wrap:anywhere]",
                             if !editable {
                                 div { class: "mb-4 flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground",
                                     span { "PDF document converted to text preview (read-only)." }
@@ -357,11 +413,11 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
         },
         BlockKind::Heading { level, text } => match level {
             1 => {
-                rsx! { h1 { class: "text-2xl font-bold tracking-tight pb-1 border-b border-border", "{text}" } }
+                rsx! { h1 { class: "text-2xl font-bold tracking-tight mt-5 mb-2 pb-1.5 border-b border-border/60", "{text}" } }
             }
-            2 => rsx! { h2 { class: "text-xl font-semibold tracking-tight pt-1", "{text}" } },
-            3 => rsx! { h3 { class: "text-lg font-semibold", "{text}" } },
-            _ => rsx! { h4 { class: "text-base font-semibold text-foreground/90", "{text}" } },
+            2 => rsx! { h2 { class: "text-xl font-semibold tracking-tight mt-4 mb-1.5 pb-1 border-b border-border/45", "{text}" } },
+            3 => rsx! { h3 { class: "text-lg font-semibold mt-3 mb-1", "{text}" } },
+            _ => rsx! { h4 { class: "text-base font-semibold text-foreground/90 mt-2.5", "{text}" } },
         },
         BlockKind::Paragraph { spans } => {
             let canvas_links = collect_canvas_wikilinks(spans, &state);
@@ -484,15 +540,39 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
                 }
             }
         },
-        BlockKind::CodeBlock { language, code } => rsx! {
-            div { class: "rounded-md border border-border bg-muted/50 overflow-hidden",
-                if let Some(lang) = language {
-                    div { class: "px-3 py-1 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
-                        "{lang}"
+        BlockKind::CodeBlock { language, code } => {
+            if language
+                .as_deref()
+                .is_some_and(|l| l.eq_ignore_ascii_case("mermaid"))
+            {
+                rsx! { MermaidDiagramCard { code: code.clone() } }
+            } else {
+                rsx! {
+                    div { class: "rounded-lg border border-border/80 bg-muted/40 overflow-hidden",
+                        div { class: "px-3 py-1.5 border-b border-border/70 bg-muted/50 flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
+                            span {
+                                if let Some(lang) = language { "{lang}" } else { "code" }
+                            }
+                            {
+                                let code_copy = code.clone();
+                                rsx! {
+                                    button {
+                                        r#type: "button",
+                                        class: "rounded px-1.5 py-0.5 text-[10px] normal-case tracking-normal hover:bg-accent hover:text-foreground cursor-pointer",
+                                        onclick: move |e| {
+                                            e.stop_propagation();
+                                            WorkspaceState::copy_to_clipboard(&code_copy);
+                                            state.notify("Copied code");
+                                        },
+                                        "Copy"
+                                    }
+                                }
+                            }
+                        }
+                        pre { class: "p-3.5 text-xs font-mono leading-relaxed overflow-x-auto text-foreground",
+                            "{code}"
+                        }
                     }
-                }
-                pre { class: "p-3 text-xs font-mono overflow-x-auto text-foreground",
-                    "{code}"
                 }
             }
         },
@@ -555,25 +635,33 @@ fn format_wikilink_display(raw: &str) -> String {
     target.to_string()
 }
 
-fn render_highlighted_text(text: &str, query: &str) -> Element {
+fn render_highlighted_text(text: &str, query: &str, match_case: bool) -> Element {
     let q = query.trim();
     if q.is_empty() {
         return rsx! { "{text}" };
     }
-    let lower_text = text.to_ascii_lowercase();
-    let lower_q = q.to_ascii_lowercase();
-    if !lower_text.contains(&lower_q) {
+    let haystack = if match_case {
+        text.to_string()
+    } else {
+        text.to_ascii_lowercase()
+    };
+    let needle = if match_case {
+        q.to_string()
+    } else {
+        q.to_ascii_lowercase()
+    };
+    if !haystack.contains(&needle) {
         return rsx! { "{text}" };
     }
 
     let mut parts: Vec<(String, bool)> = Vec::new();
     let mut start = 0;
-    while let Some(pos) = lower_text[start..].find(&lower_q) {
+    while let Some(pos) = haystack[start..].find(&needle) {
         let abs = start + pos;
         if abs > start {
             parts.push((text[start..abs].to_string(), false));
         }
-        let end = (abs + lower_q.len()).min(text.len());
+        let end = (abs + needle.len()).min(text.len());
         parts.push((text[abs..end].to_string(), true));
         start = end;
     }
@@ -602,10 +690,11 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
     } else {
         String::new()
     };
+    let match_case = (state.find_match_case)();
     rsx! {
         for span in spans {
             match span {
-                InlineSpan::Text(t) => render_highlighted_text(t, &find_query),
+                InlineSpan::Text(t) => render_highlighted_text(t, &find_query, match_case),
                 InlineSpan::Bold(t) => rsx! { strong { class: "font-semibold text-foreground", "{t}" } },
                 InlineSpan::Italic(t) => rsx! { em { class: "italic", "{t}" } },
                 InlineSpan::Strikethrough(t) => rsx! { del { class: "line-through text-muted-foreground", "{t}" } },
@@ -615,6 +704,36 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                 InlineSpan::Code(c) => rsx! {
                     code { class: "rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary", "{c}" }
                 },
+                InlineSpan::Math(expr) => rsx! {
+                    span { class: "inline-flex items-baseline gap-0.5 font-serif text-[1.03em] text-foreground px-0.5",
+                        {render_latex_math(expr)}
+                    }
+                },
+                InlineSpan::Superscript(t) => rsx! {
+                    sup { class: "text-[0.75em] align-super", "{t}" }
+                },
+                InlineSpan::Subscript(t) => rsx! {
+                    sub { class: "text-[0.75em] align-sub", "{t}" }
+                },
+                InlineSpan::Kbd(t) => rsx! {
+                    kbd { class: "inline-flex items-center rounded border border-border bg-muted/80 px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground shadow-2xs",
+                        "{t}"
+                    }
+                },
+                InlineSpan::FootnoteRef(id) => rsx! {
+                    sup { class: "ml-0.5 rounded bg-primary/15 px-1 text-[10px] font-mono text-primary",
+                        "[{id}]"
+                    }
+                },
+                InlineSpan::Html(html) => {
+                    let safe = sanitize_html_fragment(html);
+                    rsx! {
+                        span {
+                            class: "inline-block align-baseline [&_a]:text-primary [&_a]:underline [&_u]:underline [&_abbr]:underline [&_abbr]:decoration-dotted [&_abbr]:cursor-help [&_mark]:bg-yellow-400/30 [&_mark]:px-0.5 [&_code]:font-mono [&_code]:bg-muted [&_code]:px-1 [&_code]:rounded",
+                            dangerous_inner_html: "{safe}"
+                        }
+                    }
+                }
                 InlineSpan::Tag(tag) => rsx! {
                     span { class: "inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary",
                         "#{tag}"
@@ -640,6 +759,10 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                     if state.resolve_canvas_link(target).is_some() {
                         rsx! {
                             CanvasEmbedFrame { target: target_owned }
+                        }
+                    } else if state.resolve_note_link(target).is_some() {
+                        rsx! {
+                            NoteEmbedCard { target: target_owned }
                         }
                     } else {
                         rsx! {
@@ -793,6 +916,7 @@ fn mutate_body_lines<R>(
     mut state: WorkspaceState,
     f: impl FnOnce(&mut Vec<String>) -> R,
 ) -> R {
+    state.push_note_undo();
     let content = (state.active_note_content)();
     let (fm_raw, _, body) = split_frontmatter_and_body(&content);
     let mut lines: Vec<String> = if body.is_empty() {
@@ -853,6 +977,18 @@ enum NotepadSegment {
         kind: String,
         title: String,
         body: String,
+    },
+    MathBlock {
+        start: usize,
+        expr: String,
+    },
+    Blockquote {
+        start: usize,
+        body_lines: Vec<String>,
+    },
+    HtmlBlock {
+        start: usize,
+        html: String,
     },
 }
 
@@ -915,6 +1051,33 @@ fn group_markdown_lines(lines: &[String], editing_line: Option<usize>) -> Vec<No
                 }
                 i = end + 1;
                 continue;
+            }
+        }
+
+        // 1b. Display Math block ($$ ... $$)
+        if trimmed.starts_with("$$") {
+            let after_open = trimmed.trim_start_matches('$').trim();
+            if after_open.ends_with("$$") && after_open.len() >= 2 {
+                let expr = after_open.trim_end_matches('$').trim().to_string();
+                if editing_line != Some(i) {
+                    out.push(NotepadSegment::MathBlock { start: i, expr });
+                    i += 1;
+                    continue;
+                }
+            } else {
+                let mut j = i + 1;
+                while j < n && !lines[j].trim().ends_with("$$") {
+                    j += 1;
+                }
+                if j < n {
+                    let editing_inside = editing_line.is_some_and(|el| el >= i && el <= j);
+                    if !editing_inside {
+                        let expr = lines[(i + 1)..j].join("\n");
+                        out.push(NotepadSegment::MathBlock { start: i, expr });
+                        i = j + 1;
+                        continue;
+                    }
+                }
             }
         }
 
@@ -984,6 +1147,71 @@ fn group_markdown_lines(lines: &[String], editing_line: Option<usize>) -> Vec<No
             }
         }
 
+        // 4. Multi-line Blockquote (supports nested headings, lists, code blocks, etc.)
+        if trimmed.starts_with('>') {
+            let mut end = i;
+            while end + 1 < n && lines[end + 1].trim_start().starts_with('>') {
+                end += 1;
+            }
+            let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+            if !editing_inside {
+                let body_lines: Vec<String> = lines[i..=end]
+                    .iter()
+                    .map(|l| {
+                        let lt = l.trim_start();
+                        lt.strip_prefix("> ")
+                            .or_else(|| lt.strip_prefix('>'))
+                            .unwrap_or(lt)
+                            .to_string()
+                    })
+                    .collect();
+                out.push(NotepadSegment::Blockquote {
+                    start: i,
+                    body_lines,
+                });
+                i = end + 1;
+                continue;
+            }
+        }
+
+        // 5. HTML Block or HTML Comment (<!-- ... -->, <div>, <details>, <table>, <p>, <center>, etc.)
+        if trimmed.starts_with('<') && !trimmed.starts_with("<kbd>") {
+            if trimmed.starts_with("<!--") {
+                let mut end = i;
+                while end < n && !lines[end].contains("-->") {
+                    end += 1;
+                }
+                let end = end.min(n - 1);
+                let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+                if !editing_inside {
+                    out.push(NotepadSegment::HtmlBlock {
+                        start: i,
+                        html: String::new(),
+                    });
+                    i = end + 1;
+                    continue;
+                }
+            } else if let Some(tag) = extract_block_html_tag(trimmed) {
+                let close_tag = format!("</{tag}>");
+                let mut end = i;
+                let single_line_self_close = matches!(tag.as_str(), "hr" | "br" | "img")
+                    || trimmed.contains("/>")
+                    || trimmed.to_ascii_lowercase().contains(&close_tag);
+                if !single_line_self_close {
+                    while end + 1 < n && !lines[end].to_ascii_lowercase().contains(&close_tag) {
+                        end += 1;
+                    }
+                }
+                let editing_inside = editing_line.is_some_and(|el| el >= i && el <= end);
+                if !editing_inside {
+                    let html = lines[i..=end].join("\n");
+                    out.push(NotepadSegment::HtmlBlock { start: i, html });
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+
         out.push(NotepadSegment::Line(i));
         i += 1;
     }
@@ -1010,9 +1238,20 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
     let active_note = (state.active_note_path)();
     let mut tracked_note = use_signal(|| Option::<std::path::PathBuf>::None);
     let mut collapsed_headings = use_signal(std::collections::HashSet::<usize>::new);
+    let mut drag_origin = use_signal(|| Option::<(f64, f64)>::None);
+    let mut selection_anchor_line = use_signal(|| Option::<usize>::None);
     if tracked_note() != active_note {
         tracked_note.set(active_note);
         collapsed_headings.write().clear();
+        selection_anchor_line.set(None);
+    }
+    if let Some(target_line) = (state.pending_goto_line)() {
+        let mut st = state;
+        st.pending_goto_line.set(None);
+        editing_line.set(Some(target_line));
+        let _ = document::eval(&format!(
+            "requestAnimationFrame(() => {{ document.querySelector('[data-line-idx=\"{target_line}\"]')?.scrollIntoView({{ block: 'center' }}); }});"
+        ));
     }
 
     let (fm_raw, tags, body) = split_frontmatter_and_body(&content);
@@ -1074,8 +1313,13 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                 body,
             }
 
-            // Main Content: Obsidian notepad with grouped tables/codeblocks/callouts
-            div { class: "mt-3 space-y-0.5",
+            // Main Content: Unified selectable page with click-to-edit lines
+            div {
+                class: "mt-3 space-y-1 min-w-0 break-words [overflow-wrap:anywhere] select-text cursor-text",
+                onmousedown: move |e| {
+                    let c = e.client_coordinates();
+                    drag_origin.set(Some((c.x, c.y)));
+                },
                 for segment in segments {
                     match segment {
                         NotepadSegment::Table { start, headers, rows } => {
@@ -1085,6 +1329,7 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                 rsx! {
                             div {
                                 key: "table-{start}",
+                                "data-line-idx": "{start}",
                                 class: "my-2 overflow-x-auto",
                                 table { class: "w-full text-left border-collapse",
                                     style: "font-size: {font_size}px;",
@@ -1093,7 +1338,11 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                             for cell in headers {
                                                 th {
                                                     class: "py-2 pr-6 font-semibold text-foreground cursor-text",
-                                                    onclick: move |_| editing_line.set(Some(start)),
+                                                    onclick: move |e| {
+                                                        if is_plain_click(drag_origin(), &e) {
+                                                            editing_line.set(Some(start));
+                                                        }
+                                                    },
                                                     {render_inline_spans(&cell, state)}
                                                 }
                                             }
@@ -1103,7 +1352,11 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                         for (row_idx, row) in rows {
                                             tr {
                                                 class: "cursor-text",
-                                                onclick: move |_| editing_line.set(Some(row_idx)),
+                                                onclick: move |e| {
+                                                    if is_plain_click(drag_origin(), &e) {
+                                                        editing_line.set(Some(row_idx));
+                                                    }
+                                                },
                                                 for cell in row {
                                                     td { class: "py-2.5 pr-6 text-foreground/90",
                                                         {render_inline_spans(&cell, state)}
@@ -1120,21 +1373,79 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                         NotepadSegment::CodeBlock { start, language, code } => {
                             if hidden_by_heading.get(start).copied().unwrap_or(false) {
                                 rsx! {}
+                            } else if language
+                                .as_deref()
+                                .is_some_and(|l| l.eq_ignore_ascii_case("mermaid"))
+                            {
+                                rsx! {
+                                    div {
+                                        key: "mermaid-{start}",
+                                        class: "my-2 cursor-text",
+                                        onclick: move |e| {
+                                                        if is_plain_click(drag_origin(), &e) {
+                                                            editing_line.set(Some(start));
+                                                        }
+                                                    },
+                                        MermaidDiagramCard { code }
+                                    }
+                                }
                             } else {
                                 rsx! {
                             div {
                                 key: "code-{start}",
-                                class: "my-2 rounded-md border border-border bg-muted/50 overflow-hidden cursor-text",
-                                onclick: move |_| editing_line.set(Some(start)),
-                                if let Some(lang) = language {
-                                    div { class: "px-3 py-1 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
-                                        "{lang}"
+                                "data-line-idx": "{start}",
+                                class: "my-2 rounded-lg border border-border/80 bg-muted/40 overflow-hidden cursor-text",
+                                onclick: move |e| {
+                                                        if is_plain_click(drag_origin(), &e) {
+                                                            editing_line.set(Some(start));
+                                                        }
+                                                    },
+                                div { class: "px-3 py-1.5 border-b border-border/70 bg-muted/50 flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
+                                    span {
+                                        if let Some(lang) = language { "{lang}" } else { "code" }
+                                    }
+                                    {
+                                        let code_copy = code.clone();
+                                        let mut st = state;
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: "rounded px-1.5 py-0.5 text-[10px] normal-case tracking-normal hover:bg-accent hover:text-foreground cursor-pointer",
+                                                onclick: move |e| {
+                                                    e.stop_propagation();
+                                                    WorkspaceState::copy_to_clipboard(&code_copy);
+                                                    st.notify("Copied code");
+                                                },
+                                                "Copy"
+                                            }
+                                        }
                                     }
                                 }
-                                pre { class: "p-3 text-xs font-mono overflow-x-auto text-foreground",
+                                pre { class: "p-3.5 text-xs font-mono leading-relaxed overflow-x-auto text-foreground",
                                     "{code}"
                                 }
                             }
+                                }
+                            }
+                        },
+                        NotepadSegment::MathBlock { start, expr } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
+                                rsx! {
+                                    div {
+                                        key: "math-{start}",
+                                        "data-line-idx": "{start}",
+                                        class: "my-3 py-1.5 text-center font-serif text-lg text-foreground cursor-text overflow-x-auto",
+                                        onclick: move |e| {
+                                                        if is_plain_click(drag_origin(), &e) {
+                                                            editing_line.set(Some(start));
+                                                        }
+                                                    },
+                                        span { class: "inline-flex items-baseline justify-center gap-0.5",
+                                            {render_latex_math(&expr)}
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -1146,8 +1457,13 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                             rsx! {
                                 div {
                                     key: "callout-{start}",
+                                    "data-line-idx": "{start}",
                                     class: "my-2 rounded-lg border-l-4 px-4 py-3 space-y-1.5 cursor-text {box_cls}",
-                                    onclick: move |_| editing_line.set(Some(start)),
+                                    onclick: move |e| {
+                                                        if is_plain_click(drag_origin(), &e) {
+                                                            editing_line.set(Some(start));
+                                                        }
+                                                    },
                                     div { class: "flex items-center gap-2 text-xs font-semibold uppercase tracking-wide {title_cls}",
                                         InfoIcon { size: 14 }
                                         span { "{title}" }
@@ -1159,6 +1475,45 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                     }
                                 }
                             }
+                            }
+                        }
+                        NotepadSegment::Blockquote { start, body_lines } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) {
+                                rsx! {}
+                            } else {
+                                rsx! {
+                                    blockquote {
+                                        key: "blockquote-{start}",
+                                        "data-line-idx": "{start}",
+                                        class: "my-2 rounded-r-lg border-l-4 border-primary/50 bg-muted/25 px-4 py-3 space-y-1.5 cursor-text",
+                                        onclick: move |e| {
+                                            if is_plain_click(drag_origin(), &e) {
+                                                editing_line.set(Some(start));
+                                            }
+                                        },
+                                        {render_nested_markdown_lines(&body_lines, font_size, state)}
+                                    }
+                                }
+                            }
+                        }
+                        NotepadSegment::HtmlBlock { start, html } => {
+                            if hidden_by_heading.get(start).copied().unwrap_or(false) || html.is_empty() {
+                                rsx! {}
+                            } else {
+                                let safe = sanitize_html_fragment(&html);
+                                rsx! {
+                                    div {
+                                        key: "html-{start}",
+                                        "data-line-idx": "{start}",
+                                        class: "my-2 text-sm leading-relaxed text-foreground/90 cursor-text [&_a]:text-primary [&_a]:underline [&_dl]:space-y-1 [&_dt]:font-semibold [&_dt]:text-foreground [&_dd]:pl-6 [&_dd]:text-muted-foreground [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_details]:rounded-md [&_details]:border [&_details]:border-border [&_details]:p-2.5 [&_summary]:cursor-pointer [&_summary]:font-medium",
+                                        onclick: move |e| {
+                                            if is_plain_click(drag_origin(), &e) {
+                                                editing_line.set(Some(start));
+                                            }
+                                        },
+                                        dangerous_inner_html: "{safe}"
+                                    }
+                                }
                             }
                         }
                         NotepadSegment::Line(idx) => {
@@ -1174,7 +1529,15 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                         if is_editing {
                             let approx_rows = ((line_val.chars().count() / 76) + 1).clamp(1, 8);
                             let line_cls = active_line_editor_class(&line_val, in_code_fence);
-                            let show_live_preview = !in_code_fence && line_has_inline_markdown(&line_val);
+                            let show_live_preview = !in_code_fence
+                                && (line_has_inline_markdown(&line_val)
+                                    || heading_level(&line_val).is_some()
+                                    || line_val.trim_start().starts_with("- ")
+                                    || line_val.trim_start().starts_with("* ")
+                                    || line_val.trim_start().starts_with("> ")
+                                    || line_val.trim() == "---"
+                                    || line_val.trim() == "***"
+                                    || line_val.trim() == "___");
                             let live_preview_line = line_val.clone();
 
                             rsx! {
@@ -1219,6 +1582,89 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                         },
                                         onkeydown: move |e: KeyboardEvent| {
                                             match e.key() {
+                                                Key::ArrowUp if e.modifiers().alt() => {
+                                                    if idx > 0 {
+                                                        e.prevent_default();
+                                                        mutate_body_lines(state, |ls| {
+                                                            if idx < ls.len() {
+                                                                ls.swap(idx, idx - 1);
+                                                            }
+                                                        });
+                                                        editing_line.set(Some(idx - 1));
+                                                    }
+                                                }
+                                                Key::ArrowDown if e.modifiers().alt() => {
+                                                    if idx + 1 < line_count {
+                                                        e.prevent_default();
+                                                        mutate_body_lines(state, |ls| {
+                                                            if idx + 1 < ls.len() {
+                                                                ls.swap(idx, idx + 1);
+                                                            }
+                                                        });
+                                                        editing_line.set(Some(idx + 1));
+                                                    }
+                                                }
+                                                Key::Character(ref ch)
+                                                    if (e.modifiers().ctrl() || e.modifiers().meta())
+                                                        && ch == "/" =>
+                                                {
+                                                    e.prevent_default();
+                                                    mutate_body_lines(state, |ls| {
+                                                        if idx < ls.len() {
+                                                            let t = ls[idx].trim();
+                                                            if t.starts_with("<!--") && t.ends_with("-->") {
+                                                                let inner = t
+                                                                    .strip_prefix("<!--")
+                                                                    .and_then(|s| s.strip_suffix("-->"))
+                                                                    .unwrap_or(t)
+                                                                    .trim();
+                                                                ls[idx] = inner.to_string();
+                                                            } else {
+                                                                ls[idx] = format!("<!-- {} -->", ls[idx]);
+                                                            }
+                                                        }
+                                                    });
+                                                }
+                                                Key::Character(ref ch)
+                                                    if (e.modifiers().ctrl() || e.modifiers().meta())
+                                                        && e.modifiers().shift()
+                                                        && ch.eq_ignore_ascii_case("k") =>
+                                                {
+                                                    e.prevent_default();
+                                                    mutate_body_lines(state, |ls| {
+                                                        if ls.len() > 1 && idx < ls.len() {
+                                                            ls.remove(idx);
+                                                        } else if idx < ls.len() {
+                                                            ls[idx].clear();
+                                                        }
+                                                    });
+                                                    editing_line.set(Some(idx.min(line_count.saturating_sub(2))));
+                                                }
+                                                Key::Enter if e.modifiers().ctrl() || e.modifiers().meta() => {
+                                                    e.prevent_default();
+                                                    mutate_body_lines(state, |ls| {
+                                                        if idx < ls.len() {
+                                                            ls.insert(idx + 1, String::new());
+                                                        }
+                                                    });
+                                                    editing_line.set(Some(idx + 1));
+                                                }
+                                                Key::ArrowUp if e.modifiers().shift() => {
+                                                    if idx > 0 {
+                                                        e.prevent_default();
+                                                        editing_line.set(None);
+                                                        selection_anchor_line.set(Some(idx));
+                                                        select_line_range_js(idx - 1, idx);
+                                                    }
+                                                }
+                                                Key::ArrowDown if e.modifiers().shift() => {
+                                                    if idx + 1 < line_count {
+                                                        e.prevent_default();
+                                                        editing_line.set(None);
+                                                        selection_anchor_line.set(Some(idx));
+                                                        select_line_range_js(idx, idx + 1);
+                                                    }
+                                                }
                                                 Key::ArrowUp => {
                                                     if idx > 0 {
                                                         e.prevent_default();
@@ -1272,6 +1718,18 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                                         editing_line.set(Some(idx - 1));
                                                     }
                                                 }
+                                                Key::Tab if e.modifiers().shift() => {
+                                                    e.prevent_default();
+                                                    mutate_body_lines(state, |ls| {
+                                                        if idx < ls.len() {
+                                                            if let Some(stripped) = ls[idx].strip_prefix("  ") {
+                                                                ls[idx] = stripped.to_string();
+                                                            } else if let Some(stripped) = ls[idx].strip_prefix('\t') {
+                                                                ls[idx] = stripped.to_string();
+                                                            }
+                                                        }
+                                                    });
+                                                }
                                                 Key::Tab => {
                                                     e.prevent_default();
                                                     mutate_body_lines(state, |ls| {
@@ -1279,6 +1737,19 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                                             ls[idx] = format!("  {}", ls[idx]);
                                                         }
                                                     });
+                                                }
+                                                Key::Character(ref ch)
+                                                    if (e.modifiers().ctrl() || e.modifiers().meta())
+                                                        && ch.eq_ignore_ascii_case("d") =>
+                                                {
+                                                    e.prevent_default();
+                                                    mutate_body_lines(state, |ls| {
+                                                        if idx < ls.len() {
+                                                            let dup = ls[idx].clone();
+                                                            ls.insert(idx + 1, dup);
+                                                        }
+                                                    });
+                                                    editing_line.set(Some(idx + 1));
                                                 }
                                                 Key::Escape => {
                                                     e.stop_propagation();
@@ -1305,9 +1776,18 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                             rsx! {
                                 div {
                                     key: "view-line-{idx}",
+                                    "data-line-idx": "{idx}",
                                     class: "group relative py-0.5 cursor-text min-h-[1.65em]",
-                                    onclick: move |_| {
-                                        editing_line.set(Some(idx));
+                                    onclick: move |e| {
+                                        if e.modifiers().shift() {
+                                            e.prevent_default();
+                                            let anchor = selection_anchor_line().unwrap_or(idx);
+                                            selection_anchor_line.set(Some(anchor));
+                                            select_line_range_js(anchor, idx);
+                                        } else if is_plain_click(drag_origin(), &e) {
+                                            selection_anchor_line.set(Some(idx));
+                                            editing_line.set(Some(idx));
+                                        }
                                     },
                                     if is_heading {
                                         button {
@@ -1841,6 +2321,402 @@ fn NotePropertiesPanel(fm_raw: String, tags: Vec<String>, body: String) -> Eleme
     }
 }
 
+#[derive(Clone)]
+enum MathNode {
+    Var(String),
+    Text(String),
+    Sup(Vec<MathNode>),
+    Sub(Vec<MathNode>),
+    Frac(Vec<MathNode>, Vec<MathNode>),
+    Sqrt(Vec<MathNode>),
+}
+
+fn read_math_group(chars: &[char], idx: &mut usize) -> Vec<MathNode> {
+    while *idx < chars.len() && chars[*idx].is_whitespace() {
+        *idx += 1;
+    }
+    if *idx >= chars.len() {
+        return Vec::new();
+    }
+    if chars[*idx] == '{' {
+        *idx += 1;
+        let mut depth = 1usize;
+        let start = *idx;
+        while *idx < chars.len() && depth > 0 {
+            if chars[*idx] == '{' {
+                depth += 1;
+            } else if chars[*idx] == '}' {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            *idx += 1;
+        }
+        let inner: String = chars[start..*idx].iter().collect();
+        if *idx < chars.len() && chars[*idx] == '}' {
+            *idx += 1;
+        }
+        parse_math_nodes(&inner)
+    } else if chars[*idx] == '\\' {
+        let mut cmd = String::new();
+        *idx += 1;
+        while *idx < chars.len() && chars[*idx].is_ascii_alphabetic() {
+            cmd.push(chars[*idx]);
+            *idx += 1;
+        }
+        vec![MathNode::Text(latex_symbol(&cmd).to_string())]
+    } else {
+        let ch = chars[*idx];
+        *idx += 1;
+        if ch.is_ascii_alphabetic() {
+            vec![MathNode::Var(ch.to_string())]
+        } else {
+            vec![MathNode::Text(ch.to_string())]
+        }
+    }
+}
+
+fn latex_symbol(cmd: &str) -> &str {
+    match cmd {
+        "alpha" => "α",
+        "beta" => "β",
+        "gamma" => "γ",
+        "delta" => "δ",
+        "epsilon" | "varepsilon" => "ε",
+        "theta" => "θ",
+        "lambda" => "λ",
+        "mu" => "μ",
+        "pi" => "π",
+        "sigma" => "σ",
+        "phi" => "φ",
+        "omega" => "ω",
+        "Delta" => "Δ",
+        "Sigma" | "sum" => "∑",
+        "prod" => "∏",
+        "int" => "∫",
+        "infty" => "∞",
+        "pm" => "±",
+        "mp" => "∓",
+        "times" => "×",
+        "div" => "÷",
+        "cdot" => "·",
+        "le" | "leq" => "≤",
+        "ge" | "geq" => "≥",
+        "neq" | "ne" => "≠",
+        "approx" => "≈",
+        "equiv" => "≡",
+        "to" | "rightarrow" => "→",
+        "leftarrow" => "←",
+        "Rightarrow" => "⇒",
+        "forall" => "∀",
+        "exists" => "∃",
+        "in" => "∈",
+        "notin" => "∉",
+        "subset" => "⊂",
+        "cup" => "∪",
+        "cap" => "∩",
+        "partial" => "∂",
+        "nabla" => "∇",
+        _ => cmd,
+    }
+}
+
+fn parse_math_nodes(expr: &str) -> Vec<MathNode> {
+    let chars: Vec<char> = expr.chars().collect();
+    let mut i = 0usize;
+    let mut out = Vec::new();
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if ch == '\\' {
+            i += 1;
+            let mut cmd = String::new();
+            while i < chars.len() && chars[i].is_ascii_alphabetic() {
+                cmd.push(chars[i]);
+                i += 1;
+            }
+            if cmd == "frac" {
+                let num = read_math_group(&chars, &mut i);
+                let den = read_math_group(&chars, &mut i);
+                out.push(MathNode::Frac(num, den));
+            } else if cmd == "sqrt" {
+                let inner = read_math_group(&chars, &mut i);
+                out.push(MathNode::Sqrt(inner));
+            } else if !cmd.is_empty() {
+                out.push(MathNode::Text(latex_symbol(&cmd).to_string()));
+            }
+            continue;
+        }
+        if ch == '^' {
+            i += 1;
+            let grp = read_math_group(&chars, &mut i);
+            out.push(MathNode::Sup(grp));
+            continue;
+        }
+        if ch == '_' {
+            i += 1;
+            let grp = read_math_group(&chars, &mut i);
+            out.push(MathNode::Sub(grp));
+            continue;
+        }
+        if ch.is_ascii_alphabetic() {
+            out.push(MathNode::Var(ch.to_string()));
+            i += 1;
+            continue;
+        }
+        if matches!(ch, '+' | '-' | '=' | '<' | '>') {
+            out.push(MathNode::Text(format!(" {ch} ")));
+            i += 1;
+            continue;
+        }
+        let mut num_or_punct = String::new();
+        while i < chars.len()
+            && !chars[i].is_whitespace()
+            && !chars[i].is_ascii_alphabetic()
+            && !matches!(chars[i], '\\' | '^' | '_' | '+' | '-' | '=' | '<' | '>')
+        {
+            num_or_punct.push(chars[i]);
+            i += 1;
+        }
+        out.push(MathNode::Text(num_or_punct));
+    }
+    out
+}
+
+fn render_math_nodes(nodes: Vec<MathNode>) -> Element {
+    rsx! {
+        for node in nodes {
+            match node {
+                MathNode::Var(v) => rsx! { span { class: "italic", "{v}" } },
+                MathNode::Text(t) => rsx! { span { "{t}" } },
+                MathNode::Sup(inner) => rsx! {
+                    sup { class: "text-[0.7em] leading-none ml-0.5 align-super",
+                        {render_math_nodes(inner)}
+                    }
+                },
+                MathNode::Sub(inner) => rsx! {
+                    sub { class: "text-[0.7em] leading-none ml-0.5 align-sub",
+                        {render_math_nodes(inner)}
+                    }
+                },
+                MathNode::Frac(num, den) => rsx! {
+                    span { class: "inline-flex flex-col items-center justify-center align-middle mx-1 text-[0.85em] leading-tight",
+                        span { class: "px-1 border-b border-current pb-0.5",
+                            {render_math_nodes(num)}
+                        }
+                        span { class: "px-1 pt-0.5",
+                            {render_math_nodes(den)}
+                        }
+                    }
+                },
+                MathNode::Sqrt(inner) => rsx! {
+                    span { class: "inline-flex items-center mx-0.5",
+                        span { class: "mr-0.5", "√" }
+                        span { class: "border-t border-current px-0.5",
+                            {render_math_nodes(inner)}
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+fn render_latex_math(expr: &str) -> Element {
+    let nodes = parse_math_nodes(expr);
+    render_math_nodes(nodes)
+}
+
+fn render_nested_markdown_lines(
+    lines: &[String],
+    font_size: u32,
+    state: WorkspaceState,
+) -> Element {
+    let segments = group_markdown_lines(lines, None);
+    rsx! {
+        for seg in segments {
+            match seg {
+                NotepadSegment::Table { headers, rows, .. } => rsx! {
+                    div { class: "my-1.5 overflow-x-auto",
+                        table { class: "w-full text-left border-collapse text-xs",
+                            thead {
+                                tr { class: "border-b border-border",
+                                    for cell in headers {
+                                        th { class: "py-1.5 pr-4 font-semibold text-foreground",
+                                            {render_inline_spans(&cell, state)}
+                                        }
+                                    }
+                                }
+                            }
+                            tbody { class: "divide-y divide-border/60",
+                                for (_, row) in rows {
+                                    tr {
+                                        for cell in row {
+                                            td { class: "py-1.5 pr-4 text-foreground/90",
+                                                {render_inline_spans(&cell, state)}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                NotepadSegment::CodeBlock { language, code, .. } => {
+                    if language
+                        .as_deref()
+                        .is_some_and(|l| l.eq_ignore_ascii_case("mermaid"))
+                    {
+                        rsx! { MermaidDiagramCard { code } }
+                    } else {
+                        rsx! {
+                            div { class: "my-1.5 rounded-md border border-border bg-muted/50 overflow-hidden",
+                                if let Some(lang) = language {
+                                    div { class: "px-3 py-1 border-b border-border text-[10px] uppercase tracking-wider text-muted-foreground font-mono",
+                                        "{lang}"
+                                    }
+                                }
+                                pre { class: "p-3 text-xs font-mono overflow-x-auto text-foreground",
+                                    "{code}"
+                                }
+                            }
+                        }
+                    }
+                }
+                NotepadSegment::MathBlock { expr, .. } => rsx! {
+                    div { class: "my-2 py-1 text-center font-serif text-base text-foreground",
+                        span { class: "inline-flex items-baseline justify-center gap-0.5",
+                            {render_latex_math(&expr)}
+                        }
+                    }
+                },
+                NotepadSegment::Callout { kind, title, body, .. } => {
+                    let (box_cls, title_cls) = callout_style(&kind);
+                    rsx! {
+                        div { class: "my-1.5 rounded-lg border-l-4 px-3 py-2 space-y-1 {box_cls}",
+                            div { class: "flex items-center gap-2 text-xs font-semibold uppercase tracking-wide {title_cls}",
+                                InfoIcon { size: 13 }
+                                span { "{title}" }
+                            }
+                            if !body.is_empty() {
+                                div { class: "text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap",
+                                    "{body}"
+                                }
+                            }
+                        }
+                    }
+                }
+                NotepadSegment::Blockquote { body_lines, .. } => rsx! {
+                    blockquote { class: "my-1.5 border-l-2 border-primary/50 pl-3 space-y-1",
+                        {render_nested_markdown_lines(&body_lines, font_size, state)}
+                    }
+                },
+                NotepadSegment::HtmlBlock { html, .. } => {
+                    if html.is_empty() {
+                        rsx! {}
+                    } else {
+                        let safe = sanitize_html_fragment(&html);
+                        rsx! {
+                            div {
+                                class: "my-1 text-sm text-foreground/90",
+                                dangerous_inner_html: "{safe}"
+                            }
+                        }
+                    }
+                }
+                NotepadSegment::Line(idx) => {
+                    let l = &lines[idx];
+                    if l.trim().is_empty() {
+                        rsx! { div { class: "h-2" } }
+                    } else {
+                        render_notepad_markdown_line(l, idx, false, font_size, state)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn extract_block_html_tag(trimmed: &str) -> Option<String> {
+    let rest = trimmed.strip_prefix('<')?;
+    if rest.starts_with('/') || rest.starts_with('!') || rest.starts_with('?') {
+        return None;
+    }
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if matches!(
+        name.as_str(),
+        "div" | "details" | "summary" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            | "table" | "thead" | "tbody" | "tr" | "ul" | "ol" | "li" | "dl" | "dt" | "dd"
+            | "blockquote" | "figure" | "figcaption" | "center" | "section" | "article"
+            | "header" | "footer" | "aside" | "pre" | "hr" | "br" | "img"
+    ) {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn sanitize_html_fragment(raw: &str) -> String {
+    let mut out = raw.to_string();
+    loop {
+        let low = out.to_ascii_lowercase();
+        let Some(start) = low.find("<script") else {
+            break;
+        };
+        let end = low[start..]
+            .find("</script>")
+            .map(|rel| start + rel + 9)
+            .unwrap_or(out.len());
+        out.replace_range(start..end, "");
+    }
+    out
+}
+
+fn select_line_range_js(a: usize, b: usize) {
+    let lo = a.min(b);
+    let hi = a.max(b);
+    let _ = document::eval(&format!(
+        r#"requestAnimationFrame(() => {{
+            const noteEl = document.querySelector('[data-print-note="true"]');
+            const sel = window.getSelection && window.getSelection();
+            if (!noteEl || !sel) return;
+            const els = Array.from(noteEl.querySelectorAll('[data-line-idx]'));
+            let startEl = null;
+            let endEl = null;
+            for (const el of els) {{
+                const idx = parseInt(el.getAttribute('data-line-idx'), 10);
+                if (idx >= {lo} && startEl === null) startEl = el;
+                if (idx <= {hi}) endEl = el;
+            }}
+            if (startEl && endEl) {{
+                const r = document.createRange();
+                r.setStartBefore(startEl);
+                r.setEndAfter(endEl);
+                sel.removeAllRanges();
+                sel.addRange(r);
+            }}
+        }});"#
+    ));
+}
+
+fn is_plain_click(origin: Option<(f64, f64)>, e: &MouseEvent) -> bool {
+    let Some((ox, oy)) = origin else {
+        return true;
+    };
+    let c = e.client_coordinates();
+    let dx = c.x - ox;
+    let dy = c.y - oy;
+    (dx * dx + dy * dy) < 25.0
+}
+
 fn render_notepad_markdown_line(
     line: &str,
     idx: usize,
@@ -1873,21 +2749,52 @@ fn render_notepad_markdown_line(
         return rsx! { Separator { class: "my-2" } };
     }
 
+    // Footnote definition: `[^id]: text`
+    if let Some(after) = trimmed.strip_prefix("[^") {
+        if let Some((id, rest)) = after.split_once("]:") {
+            let id = id.trim();
+            let body = rest.trim();
+            if !id.is_empty() {
+                let spans = parse_inline_line(body)
+                    .unwrap_or_else(|| vec![InlineSpan::Text(body.to_string())]);
+                return rsx! {
+                    div { class: "flex items-start gap-2 text-xs text-muted-foreground border-l-2 border-border pl-2.5 py-0.5",
+                        span { class: "font-mono text-primary shrink-0", "[^{id}]:" }
+                        span { {render_inline_spans(&spans, state)} }
+                    }
+                };
+            }
+        }
+    }
+
+    // Definition list description: `: definition`
+    if let Some(def) = trimmed.strip_prefix(": ") {
+        let spans =
+            parse_inline_line(def).unwrap_or_else(|| vec![InlineSpan::Text(def.to_string())]);
+        return rsx! {
+            div {
+                style: "font-size: {font_size}px;",
+                class: "pl-6 text-foreground/90 border-l border-border/60 ml-2",
+                {render_inline_spans(&spans, state)}
+            }
+        };
+    }
+
     if let Some(h) = trimmed
         .strip_prefix("###### ")
         .or_else(|| trimmed.strip_prefix("##### "))
         .or_else(|| trimmed.strip_prefix("#### "))
     {
-        return rsx! { h4 { class: "text-base font-semibold text-foreground/90", "{h}" } };
+        return rsx! { h4 { class: "text-base font-semibold text-foreground/90 mt-2.5", "{h}" } };
     }
     if let Some(h) = trimmed.strip_prefix("### ") {
-        return rsx! { h3 { class: "text-lg font-semibold text-foreground", "{h}" } };
+        return rsx! { h3 { class: "text-lg font-semibold text-foreground mt-3.5 mb-0.5", "{h}" } };
     }
     if let Some(h) = trimmed.strip_prefix("## ") {
-        return rsx! { h2 { class: "text-xl font-semibold tracking-tight text-foreground", "{h}" } };
+        return rsx! { h2 { class: "text-xl font-semibold tracking-tight text-foreground mt-4 mb-1.5 pb-1 border-b border-border/45", "{h}" } };
     }
     if let Some(h) = trimmed.strip_prefix("# ") {
-        return rsx! { h1 { class: "text-2xl font-bold tracking-tight text-foreground border-b border-border/60 pb-1", "{h}" } };
+        return rsx! { h1 { class: "text-2xl font-bold tracking-tight text-foreground mt-5 mb-2 pb-1.5 border-b border-border/60", "{h}" } };
     }
 
     if let Some(q) = trimmed.strip_prefix("> ") {
@@ -2535,6 +3442,1533 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                             font_size: "12",
                             fill: "{text_col}",
                             "{line}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn NoteEmbedCard(target: String) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let Some((rel_path, heading_opt)) = state.resolve_note_link(&target) else {
+        return rsx! {};
+    };
+    let Some(info) = (state.vault)() else {
+        return rsx! {};
+    };
+    // Prevent self-embedding infinite recursion
+    if (state.active_note_path)().as_ref() == Some(&rel_path) {
+        return rsx! {
+            div { class: "my-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground",
+                "Self-embed skipped: [[{target}]]"
+            }
+        };
+    }
+    let Ok(raw) = std::fs::read_to_string(info.root_path.join(&rel_path)) else {
+        return rsx! {};
+    };
+    let (_, _, body) = split_frontmatter_and_body(&raw);
+    let snippet = match heading_opt.as_deref() {
+        Some(h) => extract_markdown_section(&body, h),
+        None => body,
+    };
+    let blocks = parse_document_blocks(DocumentKind::Markdown, &snippet);
+    let title = rel_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Note")
+        .to_string();
+    let target_open = target.clone();
+
+    rsx! {
+        div {
+            class: "my-2 overflow-hidden rounded-lg border border-border bg-card/60 shadow-xs",
+            onclick: move |e| e.stop_propagation(),
+            div { class: "flex items-center justify-between gap-2 border-b border-border bg-muted/35 px-3 py-1.5",
+                div { class: "flex items-center gap-2 min-w-0",
+                    span { class: "inline-flex items-center rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary",
+                        "Note"
+                    }
+                    span { class: "truncate text-xs font-medium text-foreground",
+                        "{title}"
+                    }
+                    if let Some(h) = heading_opt {
+                        span { class: "truncate rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono text-muted-foreground",
+                            "#{h}"
+                        }
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "inline-flex shrink-0 items-center rounded border border-border bg-background/80 px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent cursor-pointer",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        state.open_wikilink(&target_open);
+                    },
+                    "Open Note"
+                }
+            }
+            div { class: "max-h-80 overflow-y-auto px-4 py-3 space-y-2 text-sm",
+                if blocks.is_empty() {
+                    span { class: "text-xs text-muted-foreground", "Empty note." }
+                } else {
+                    for block in blocks {
+                        {render_block_preview(&block, state)}
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn extract_markdown_section(body: &str, heading: &str) -> String {
+    let target_lower = heading.trim().to_ascii_lowercase();
+    let mut capturing = false;
+    let mut target_level = 0usize;
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
+        let is_heading = (1..=6).contains(&hashes)
+            && trimmed
+                .as_bytes()
+                .get(hashes)
+                .is_some_and(|b| *b == b' ' || *b == b'\t');
+        if is_heading {
+            let h_text = trimmed[hashes..].trim().to_ascii_lowercase();
+            if !capturing && h_text == target_lower {
+                capturing = true;
+                target_level = hashes;
+                out.push(line);
+                continue;
+            } else if capturing && hashes <= target_level {
+                break;
+            }
+        }
+        if capturing {
+            out.push(line);
+        }
+    }
+    if out.is_empty() {
+        body.to_string()
+    } else {
+        out.join("\n")
+    }
+}
+
+#[component]
+fn MermaidDiagramCard(code: String) -> Element {
+    let mut show_source = use_signal(|| false);
+    let state = use_context::<WorkspaceState>();
+    let dark = (state.dark_mode)();
+
+    let first_line = code
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("%%"))
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    enum MermaidKind {
+        Pie(MermaidPie),
+        Git(MermaidGitGraph),
+        Sequence(MermaidSequence),
+        Gantt(MermaidGantt),
+        Mindmap(MermaidMindmap),
+        Flow(MermaidGraph),
+    }
+
+    let kind = if first_line.starts_with("pie") {
+        MermaidKind::Pie(parse_mermaid_pie(&code))
+    } else if first_line.starts_with("gitgraph") {
+        MermaidKind::Git(parse_mermaid_gitgraph(&code))
+    } else if first_line.starts_with("sequencediagram") {
+        MermaidKind::Sequence(parse_mermaid_sequence(&code))
+    } else if first_line.starts_with("gantt") {
+        MermaidKind::Gantt(parse_mermaid_gantt(&code))
+    } else if first_line.starts_with("mindmap") {
+        MermaidKind::Mindmap(parse_mermaid_mindmap(&code))
+    } else if first_line.starts_with("classdiagram") {
+        MermaidKind::Flow(parse_mermaid_class_as_flow(&code))
+    } else if first_line.starts_with("erdiagram") {
+        MermaidKind::Flow(parse_mermaid_er_as_flow(&code))
+    } else {
+        MermaidKind::Flow(parse_mermaid_flowchart(&code))
+    };
+
+    let is_empty = match &kind {
+        MermaidKind::Pie(p) => p.slices.is_empty(),
+        MermaidKind::Git(g) => g.commits.is_empty(),
+        MermaidKind::Sequence(s) => s.participants.is_empty(),
+        MermaidKind::Gantt(g) => g.tasks.is_empty(),
+        MermaidKind::Mindmap(m) => m.nodes.is_empty(),
+        MermaidKind::Flow(f) => f.nodes.is_empty(),
+    };
+
+    rsx! {
+        div {
+            class: "my-2 overflow-hidden rounded-lg border border-border bg-card/60",
+            onclick: move |e| e.stop_propagation(),
+            div { class: "flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5 text-[11px]",
+                span { class: "font-mono uppercase tracking-wider text-muted-foreground",
+                    match &kind {
+                        MermaidKind::Pie(_) => "Mermaid · Pie",
+                        MermaidKind::Git(_) => "Mermaid · GitGraph",
+                        MermaidKind::Sequence(_) => "Mermaid · Sequence",
+                        MermaidKind::Gantt(_) => "Mermaid · Gantt",
+                        MermaidKind::Mindmap(_) => "Mermaid · Mindmap",
+                        MermaidKind::Flow(_) => "Mermaid",
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "rounded border border-border bg-background/80 px-2 py-0.5 text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        show_source.set(!show_source());
+                    },
+                    if show_source() { "Diagram" } else { "Source" }
+                }
+            }
+            if show_source() || is_empty {
+                pre { class: "p-3 text-xs font-mono overflow-x-auto text-foreground",
+                    "{code}"
+                }
+            } else {
+                match &kind {
+                    MermaidKind::Pie(p) => render_mermaid_pie_svg(p, dark),
+                    MermaidKind::Git(g) => render_mermaid_gitgraph_svg(g, dark),
+                    MermaidKind::Sequence(s) => render_mermaid_sequence_svg(s, dark),
+                    MermaidKind::Gantt(g) => render_mermaid_gantt_svg(g, dark),
+                    MermaidKind::Mindmap(m) => render_mermaid_mindmap_svg(m, dark),
+                    MermaidKind::Flow(f) => render_mermaid_svg(f, dark),
+                }
+            }
+        }
+    }
+}
+
+struct MermaidSequence {
+    participants: Vec<String>,
+    messages: Vec<(usize, usize, String, bool)>,
+}
+
+fn parse_mermaid_sequence(code: &str) -> MermaidSequence {
+    let mut participants: Vec<String> = Vec::new();
+    let mut messages = Vec::new();
+    let mut get_p = |name: &str| -> usize {
+        let n = name.trim();
+        if let Some(i) = participants.iter().position(|p| p == n) {
+            i
+        } else {
+            participants.push(n.to_string());
+            participants.len() - 1
+        }
+    };
+
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("sequencediagram")
+            || low.starts_with("autonumber")
+            || low.starts_with("note ")
+            || low.starts_with("loop ")
+            || low.starts_with("alt ")
+            || low.starts_with("else")
+            || low == "end"
+        {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("participant ").or_else(|| t.strip_prefix("actor ")) {
+            let name = rest.split(" as ").next().unwrap_or(rest).trim();
+            if !name.is_empty() {
+                get_p(name);
+            }
+            continue;
+        }
+        for (op, dashed) in [("-->>", true), ("->>", false), ("-->", true), ("->", false)] {
+            if let Some((lhs, rhs)) = t.split_once(op) {
+                let (to_name, msg) = rhs.split_once(':').unwrap_or((rhs, ""));
+                let u = get_p(lhs.trim());
+                let v = get_p(to_name.trim());
+                messages.push((u, v, msg.trim().to_string(), dashed));
+                break;
+            }
+        }
+    }
+    MermaidSequence {
+        participants,
+        messages,
+    }
+}
+
+fn render_mermaid_sequence_svg(seq: &MermaidSequence, dark: bool) -> Element {
+    let col_w = 140.0_f64;
+    let pad = 32.0_f64;
+    let top_y = 24.0_f64;
+    let box_h = 34.0_f64;
+    let row_h = 44.0_f64;
+    let n = seq.participants.len();
+    let m = seq.messages.len();
+    let vw = (pad * 2.0 + (n as f64) * col_w).max(280.0);
+    let vh = top_y + box_h + 24.0 + (m as f64) * row_h + 28.0;
+    let view_box = format!("0 0 {vw:.0} {vh:.0}");
+    let box_fill = if dark { "#1e293b" } else { "#e8f2ff" };
+    let box_stroke = if dark { "#818cf8" } else { "#60a5fa" };
+    let text_col = if dark { "#f8fafc" } else { "#0f172a" };
+    let line_col = if dark { "#64748b" } else { "#94a3b8" };
+    let msg_col = if dark { "#cbd5e1" } else { "#334155" };
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-96 select-none",
+                style: "min-width: 280px;",
+                view_box: "{view_box}",
+                for (i, name) in seq.participants.iter().enumerate() {
+                    {
+                        let cx = pad + (i as f64) * col_w + col_w * 0.5;
+                        let bw = ((name.len() as f64) * 7.8 + 24.0).clamp(80.0, col_w - 16.0);
+                        rsx! {
+                            g {
+                                line {
+                                    x1: "{cx}",
+                                    y1: "{top_y + box_h}",
+                                    x2: "{cx}",
+                                    y2: "{vh - 16.0}",
+                                    stroke: "{line_col}",
+                                    stroke_width: "1.2",
+                                    stroke_dasharray: "4 4",
+                                }
+                                rect {
+                                    x: "{cx - bw * 0.5}",
+                                    y: "{top_y}",
+                                    width: "{bw}",
+                                    height: "{box_h}",
+                                    rx: "6",
+                                    fill: "{box_fill}",
+                                    stroke: "{box_stroke}",
+                                    stroke_width: "1.4",
+                                }
+                                text {
+                                    x: "{cx}",
+                                    y: "{top_y + box_h * 0.5 + 4.0}",
+                                    text_anchor: "middle",
+                                    font_size: "12",
+                                    font_weight: "600",
+                                    fill: "{text_col}",
+                                    "{name}"
+                                }
+                            }
+                        }
+                    }
+                }
+                for (idx, (u, v, msg, dashed)) in seq.messages.iter().enumerate() {
+                    {
+                        let x1 = pad + (*u as f64) * col_w + col_w * 0.5;
+                        let x2 = pad + (*v as f64) * col_w + col_w * 0.5;
+                        let y = top_y + box_h + 30.0 + (idx as f64) * row_h;
+                        let mx = (x1 + x2) * 0.5;
+                        let dir = if x2 >= x1 { 1.0 } else { -1.0 };
+                        let arrow = format!("{x2},{y} {},{} {},{}", x2 - 7.0 * dir, y - 4.0, x2 - 7.0 * dir, y + 4.0);
+                        let dash = if *dashed { "5 4" } else { "" };
+                        rsx! {
+                            g {
+                                line {
+                                    x1: "{x1}",
+                                    y1: "{y}",
+                                    x2: "{x2}",
+                                    y2: "{y}",
+                                    stroke: "{msg_col}",
+                                    stroke_width: "1.5",
+                                    stroke_dasharray: "{dash}",
+                                }
+                                polygon { points: "{arrow}", fill: "{msg_col}" }
+                                if !msg.is_empty() {
+                                    text {
+                                        x: "{mx}",
+                                        y: "{y - 7.0}",
+                                        text_anchor: "middle",
+                                        font_size: "11",
+                                        fill: "{msg_col}",
+                                        "{msg}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct MermaidGantt {
+    title: String,
+    tasks: Vec<(String, usize)>,
+}
+
+fn parse_mermaid_gantt(code: &str) -> MermaidGantt {
+    let mut title = String::new();
+    let mut tasks = Vec::new();
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("gantt") || low.starts_with("dateformat") || low.starts_with("section ") {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("title ") {
+            title = rest.trim().to_string();
+            continue;
+        }
+        if let Some((name, meta)) = t.split_once(':') {
+            let days = meta
+                .split(',')
+                .filter_map(|p| p.trim().strip_suffix('d'))
+                .find_map(|d| d.trim().parse::<usize>().ok())
+                .unwrap_or(5);
+            tasks.push((name.trim().to_string(), days.clamp(1, 30)));
+        }
+    }
+    MermaidGantt { title, tasks }
+}
+
+fn render_mermaid_gantt_svg(g: &MermaidGantt, dark: bool) -> Element {
+    let row_h = 34.0_f64;
+    let left_w = 160.0_f64;
+    let top_y = if g.title.is_empty() { 20.0 } else { 44.0 };
+    let total_days: usize = g.tasks.iter().map(|(_, d)| *d).sum::<usize>().max(10);
+    let chart_w = 340.0_f64;
+    let px_per_day = chart_w / (total_days as f64);
+    let vw = left_w + chart_w + 32.0;
+    let vh = top_y + (g.tasks.len() as f64) * row_h + 20.0;
+    let view_box = format!("0 0 {vw:.0} {vh:.0}");
+    let text_col = if dark { "#e2e8f0" } else { "#1e293b" };
+    let mut cur_day = 0usize;
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-80 select-none",
+                style: "min-width: 300px;",
+                view_box: "{view_box}",
+                if !g.title.is_empty() {
+                    text {
+                        x: "{vw * 0.5}",
+                        y: "24",
+                        text_anchor: "middle",
+                        font_size: "13",
+                        font_weight: "600",
+                        fill: "{text_col}",
+                        "{g.title}"
+                    }
+                }
+                for (i, (name, days)) in g.tasks.iter().enumerate() {
+                    {
+                        let y = top_y + (i as f64) * row_h;
+                        let bx = left_w + (cur_day as f64) * px_per_day;
+                        let bw = ((*days as f64) * px_per_day).max(24.0);
+                        cur_day += *days;
+                        rsx! {
+                            g {
+                                text {
+                                    x: "{left_w - 10.0}",
+                                    y: "{y + 18.0}",
+                                    text_anchor: "end",
+                                    font_size: "11",
+                                    fill: "{text_col}",
+                                    "{name}"
+                                }
+                                rect {
+                                    x: "{bx}",
+                                    y: "{y + 4.0}",
+                                    width: "{bw}",
+                                    height: "20",
+                                    rx: "5",
+                                    fill: "#6366f1",
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct MermaidMindmap {
+    nodes: Vec<(usize, String)>, // (indent_level, label)
+}
+
+fn parse_mermaid_mindmap(code: &str) -> MermaidMindmap {
+    let mut nodes = Vec::new();
+    for line in code.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("%%") || trimmed.eq_ignore_ascii_case("mindmap") {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let (_, label, _) = parse_mermaid_node_token(trimmed);
+        nodes.push((indent / 2, label));
+    }
+    MermaidMindmap { nodes }
+}
+
+fn render_mermaid_mindmap_svg(m: &MermaidMindmap, dark: bool) -> Element {
+    let row_h = 34.0_f64;
+    let indent_w = 34.0_f64;
+    let vw = 460.0_f64;
+    let vh = (24.0 + (m.nodes.len() as f64) * row_h + 16.0).max(100.0);
+    let view_box = format!("0 0 {vw:.0} {vh:.0}");
+    let fill = if dark { "#1e293b" } else { "#e8f2ff" };
+    let stroke = if dark { "#818cf8" } else { "#60a5fa" };
+    let text_col = if dark { "#f8fafc" } else { "#0f172a" };
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-80 select-none",
+                style: "min-width: 280px;",
+                view_box: "{view_box}",
+                for (i, (lvl, lbl)) in m.nodes.iter().enumerate() {
+                    {
+                        let x = 20.0 + (*lvl as f64) * indent_w;
+                        let y = 18.0 + (i as f64) * row_h;
+                        let bw = ((lbl.chars().count() as f64) * 7.6 + 24.0).clamp(80.0, 240.0);
+                        rsx! {
+                            g {
+                                rect {
+                                    x: "{x}",
+                                    y: "{y}",
+                                    width: "{bw}",
+                                    height: "26",
+                                    rx: "13",
+                                    fill: "{fill}",
+                                    stroke: "{stroke}",
+                                    stroke_width: "1.4",
+                                }
+                                text {
+                                    x: "{x + bw * 0.5}",
+                                    y: "{y + 17.0}",
+                                    text_anchor: "middle",
+                                    font_size: "11",
+                                    fill: "{text_col}",
+                                    "{lbl}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn parse_mermaid_class_as_flow(code: &str) -> MermaidGraph {
+    let mut normalized = String::from("flowchart TD\n");
+    for line in code.lines() {
+        let t = line.trim();
+        if t.to_ascii_lowercase().starts_with("classdiagram") || t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        if let Some((a, b)) = t.split_once("<|--") {
+            let b_clean = b.split(':').next().unwrap_or(b).trim();
+            normalized.push_str(&format!("{} --> {}\n", a.trim(), b_clean));
+        } else if let Some((a, b)) = t.split_once("--|>") {
+            let b_clean = b.split(':').next().unwrap_or(b).trim();
+            normalized.push_str(&format!("{} --> {}\n", a.trim(), b_clean));
+        } else if let Some((a, b)) = t.split_once("-->") {
+            let b_clean = b.split(':').next().unwrap_or(b).trim();
+            normalized.push_str(&format!("{} --> {}\n", a.trim(), b_clean));
+        }
+    }
+    parse_mermaid_flowchart(&normalized)
+}
+
+fn parse_mermaid_er_as_flow(code: &str) -> MermaidGraph {
+    let mut normalized = String::from("flowchart LR\n");
+    for line in code.lines() {
+        let t = line.trim();
+        if t.to_ascii_lowercase().starts_with("erdiagram") || t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        for op in ["||--o{", "}o--||", "||--|{", "}|--||", "||--||", "--"] {
+            if let Some((a, rhs)) = t.split_once(op) {
+                let (b, lbl) = rhs.split_once(':').unwrap_or((rhs, ""));
+                let lbl = lbl.trim().trim_matches('"');
+                if lbl.is_empty() {
+                    normalized.push_str(&format!("{} --> {}\n", a.trim(), b.trim()));
+                } else {
+                    normalized.push_str(&format!("{} -->|{}| {}\n", a.trim(), lbl, b.trim()));
+                }
+                break;
+            }
+        }
+    }
+    parse_mermaid_flowchart(&normalized)
+}
+
+struct MermaidPie {
+    title: String,
+    slices: Vec<(String, f64)>,
+}
+
+fn parse_mermaid_pie(code: &str) -> MermaidPie {
+    let mut title = String::new();
+    let mut slices = Vec::new();
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("pie") {
+            if let Some(idx) = low.find("title ") {
+                title = t[idx + 6..].trim().to_string();
+            }
+            continue;
+        }
+        if low.starts_with("title ") {
+            title = t[6..].trim().to_string();
+            continue;
+        }
+        if low == "showdata" {
+            continue;
+        }
+        if let Some((lbl_part, val_part)) = t.split_once(':') {
+            let lbl = lbl_part.trim().trim_matches('"').trim_matches('\'').trim();
+            if let Ok(val) = val_part.trim().parse::<f64>() {
+                if val > 0.0 && !lbl.is_empty() {
+                    slices.push((lbl.to_string(), val));
+                }
+            }
+        }
+    }
+    MermaidPie { title, slices }
+}
+
+fn render_mermaid_pie_svg(pie: &MermaidPie, dark: bool) -> Element {
+    let palette = [
+        "#6366f1", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#8b5cf6", "#ef4444", "#84cc16",
+    ];
+    let total: f64 = pie.slices.iter().map(|(_, v)| *v).sum();
+    if total <= 0.0 {
+        return rsx! {};
+    }
+
+    let cx = 140.0_f64;
+    let cy = if pie.title.is_empty() { 130.0 } else { 148.0 };
+    let r = 95.0_f64;
+    let mut angle = -std::f64::consts::FRAC_PI_2;
+    let mut paths: Vec<(String, &'static str, String, f64, f64, f64)> = Vec::new();
+
+    for (i, (label, val)) in pie.slices.iter().enumerate() {
+        let frac = *val / total;
+        let sweep = frac * std::f64::consts::TAU;
+        let end_angle = angle + sweep;
+        let col = palette[i % palette.len()];
+        let pct = frac * 100.0;
+
+        let d = if pie.slices.len() == 1 {
+            format!(
+                "M {cx} {} A {r} {r} 0 1 1 {cx} {} A {r} {r} 0 1 1 {cx} {} Z",
+                cy - r,
+                cy + r,
+                cy - r
+            )
+        } else {
+            let x1 = cx + r * angle.cos();
+            let y1 = cy + r * angle.sin();
+            let x2 = cx + r * end_angle.cos();
+            let y2 = cy + r * end_angle.sin();
+            let large_arc = if sweep > std::f64::consts::PI { 1 } else { 0 };
+            format!("M {cx:.2} {cy:.2} L {x1:.2} {y1:.2} A {r} {r} 0 {large_arc} 1 {x2:.2} {y2:.2} Z")
+        };
+        let mid_angle = angle + sweep * 0.5;
+        let lx = cx + (r * 0.62) * mid_angle.cos();
+        let ly = cy + (r * 0.62) * mid_angle.sin();
+        paths.push((d, col, format!("{label}: {val} ({pct:.1}%)"), pct, lx, ly));
+        angle = end_angle;
+    }
+
+    let legend_x = 270.0_f64;
+    let legend_y0 = if pie.title.is_empty() { 45.0 } else { 62.0 };
+    let vw = 520.0_f64;
+    let vh = (cy + r + 30.0).max(legend_y0 + (pie.slices.len() as f64) * 26.0 + 20.0);
+    let view_box = format!("0 0 {vw:.0} {vh:.0}");
+    let text_col = if dark { "#f8fafc" } else { "#0f172a" };
+    let sub_col = if dark { "#94a3b8" } else { "#475569" };
+    let stroke_col = if dark { "#0f172a" } else { "#ffffff" };
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-80 select-none",
+                style: "min-width: 300px;",
+                view_box: "{view_box}",
+                if !pie.title.is_empty() {
+                    text {
+                        x: "{vw * 0.5}",
+                        y: "24",
+                        text_anchor: "middle",
+                        font_size: "14",
+                        font_weight: "600",
+                        fill: "{text_col}",
+                        "{pie.title}"
+                    }
+                }
+                for (d, col, _, pct, lx, ly) in &paths {
+                    g {
+                        path {
+                            d: "{d}",
+                            fill: "{col}",
+                            stroke: "{stroke_col}",
+                            stroke_width: "2",
+                        }
+                        if *pct >= 7.0 {
+                            text {
+                                x: "{lx}",
+                                y: "{ly + 4.0}",
+                                text_anchor: "middle",
+                                font_size: "11",
+                                font_weight: "600",
+                                fill: "#ffffff",
+                                "{pct:.0}%"
+                            }
+                        }
+                    }
+                }
+                for (i, (_, col, legend_lbl, _, _, _)) in paths.iter().enumerate() {
+                    {
+                        let y = legend_y0 + (i as f64) * 26.0;
+                        rsx! {
+                            g {
+                                rect {
+                                    x: "{legend_x}",
+                                    y: "{y}",
+                                    width: "14",
+                                    height: "14",
+                                    rx: "3",
+                                    fill: "{col}",
+                                }
+                                text {
+                                    x: "{legend_x + 22.0}",
+                                    y: "{y + 11.0}",
+                                    font_size: "12",
+                                    fill: "{sub_col}",
+                                    "{legend_lbl}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct GitCommit {
+    branch: usize,
+    parent: Option<usize>,
+    merge_parent: Option<usize>,
+    id: String,
+    tag: String,
+    highlight: bool,
+}
+
+struct MermaidGitGraph {
+    branches: Vec<String>,
+    commits: Vec<GitCommit>,
+}
+
+fn extract_quoted_attr(line: &str, key: &str) -> Option<String> {
+    let idx = line.find(key)?;
+    let rest = line[idx + key.len()..].trim_start();
+    let rest = rest.strip_prefix(':')?.trim_start();
+    if let Some(after_q) = rest.strip_prefix('"') {
+        after_q.split('"').next().map(|s| s.to_string())
+    } else if let Some(after_q) = rest.strip_prefix('\'') {
+        after_q.split('\'').next().map(|s| s.to_string())
+    } else {
+        rest.split_whitespace().next().map(|s| s.to_string())
+    }
+}
+
+fn parse_mermaid_gitgraph(code: &str) -> MermaidGitGraph {
+    let mut branches = vec!["main".to_string()];
+    let mut branch_heads: Vec<Option<usize>> = vec![None];
+    let mut current_branch = 0usize;
+    let mut commits: Vec<GitCommit> = Vec::new();
+    let mut auto_id = 1usize;
+
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("gitgraph") {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("branch ").or_else(|| t.strip_prefix("Branch ")) {
+            let name = rest.split_whitespace().next().unwrap_or("").trim();
+            if !name.is_empty() && !branches.iter().any(|b| b == name) {
+                branches.push(name.to_string());
+                branch_heads.push(branch_heads[current_branch]);
+                current_branch = branches.len() - 1;
+            }
+            continue;
+        }
+        if let Some(rest) = t
+            .strip_prefix("checkout ")
+            .or_else(|| t.strip_prefix("switch "))
+        {
+            let name = rest.split_whitespace().next().unwrap_or("").trim();
+            if let Some(idx) = branches.iter().position(|b| b == name) {
+                current_branch = idx;
+            }
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("merge ") {
+            let name = rest.split_whitespace().next().unwrap_or("").trim();
+            if let Some(src_branch) = branches.iter().position(|b| b == name) {
+                let c_idx = commits.len();
+                let id = extract_quoted_attr(t, "id").unwrap_or_else(|| {
+                    let s = format!("c{auto_id}");
+                    auto_id += 1;
+                    s
+                });
+                let tag = extract_quoted_attr(t, "tag").unwrap_or_default();
+                commits.push(GitCommit {
+                    branch: current_branch,
+                    parent: branch_heads[current_branch],
+                    merge_parent: branch_heads[src_branch],
+                    id,
+                    tag,
+                    highlight: low.contains("highlight"),
+                });
+                branch_heads[current_branch] = Some(c_idx);
+            }
+            continue;
+        }
+        if low.starts_with("commit") || low.starts_with("cherry-pick") {
+            let c_idx = commits.len();
+            let id = extract_quoted_attr(t, "id").unwrap_or_else(|| {
+                let s = format!("c{auto_id}");
+                auto_id += 1;
+                s
+            });
+            let tag = extract_quoted_attr(t, "tag").unwrap_or_default();
+            commits.push(GitCommit {
+                branch: current_branch,
+                parent: branch_heads[current_branch],
+                merge_parent: None,
+                id,
+                tag,
+                highlight: low.contains("highlight"),
+            });
+            branch_heads[current_branch] = Some(c_idx);
+        }
+    }
+
+    MermaidGitGraph { branches, commits }
+}
+
+fn render_mermaid_gitgraph_svg(git: &MermaidGitGraph, dark: bool) -> Element {
+    let branch_colors = [
+        "#6366f1", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#8b5cf6",
+    ];
+    let left_pad = 120.0_f64;
+    let top_pad = 44.0_f64;
+    let step_x = 68.0_f64;
+    let lane_h = 54.0_f64;
+
+    let coords: Vec<(f64, f64)> = git
+        .commits
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (left_pad + (i as f64) * step_x, top_pad + (c.branch as f64) * lane_h))
+        .collect();
+
+    let vw = (left_pad + (git.commits.len() as f64) * step_x + 48.0).max(320.0);
+    let vh = (top_pad + (git.branches.len() as f64) * lane_h + 28.0).max(130.0);
+    let view_box = format!("0 0 {vw:.0} {vh:.0}");
+    let label_col = if dark { "#cbd5e1" } else { "#334155" };
+    let lane_col = if dark { "rgba(148,163,184,0.16)" } else { "rgba(100,116,139,0.18)" };
+    let dot_stroke = if dark { "#0f172a" } else { "#ffffff" };
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-80 select-none",
+                style: "min-width: 300px;",
+                view_box: "{view_box}",
+                // Branch swimlanes and labels
+                for (b_idx, b_name) in git.branches.iter().enumerate() {
+                    {
+                        let y = top_pad + (b_idx as f64) * lane_h;
+                        let col = branch_colors[b_idx % branch_colors.len()];
+                        rsx! {
+                            g {
+                                line {
+                                    x1: "{left_pad - 12.0}",
+                                    y1: "{y}",
+                                    x2: "{vw - 20.0}",
+                                    y2: "{y}",
+                                    stroke: "{lane_col}",
+                                    stroke_width: "1",
+                                    stroke_dasharray: "4 4",
+                                }
+                                rect {
+                                    x: "12",
+                                    y: "{y - 11.0}",
+                                    width: "88",
+                                    height: "22",
+                                    rx: "6",
+                                    fill: "{col}",
+                                }
+                                text {
+                                    x: "56",
+                                    y: "{y + 4.0}",
+                                    text_anchor: "middle",
+                                    font_size: "11",
+                                    font_weight: "600",
+                                    fill: "#ffffff",
+                                    "{b_name}"
+                                }
+                            }
+                        }
+                    }
+                }
+                // Parent & merge edges
+                for (i, c) in git.commits.iter().enumerate() {
+                    {
+                        let (x2, y2) = coords[i];
+                        let col = branch_colors[c.branch % branch_colors.len()];
+                        rsx! {
+                            if let Some(p) = c.parent {
+                                {
+                                    let (x1, y1) = coords[p];
+                                    let d = if (y1 - y2).abs() < 1.0 {
+                                        format!("M {x1:.1} {y1:.1} L {x2:.1} {y2:.1}")
+                                    } else {
+                                        let mx = (x1 + x2) * 0.5;
+                                        format!("M {x1:.1} {y1:.1} C {mx:.1} {y1:.1}, {mx:.1} {y2:.1}, {x2:.1} {y2:.1}")
+                                    };
+                                    rsx! {
+                                        path {
+                                            d: "{d}",
+                                            fill: "none",
+                                            stroke: "{col}",
+                                            stroke_width: "2.5",
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(mp) = c.merge_parent {
+                                {
+                                    let (x1, y1) = coords[mp];
+                                    let mcol = branch_colors[git.commits[mp].branch % branch_colors.len()];
+                                    let mx = (x1 + x2) * 0.5;
+                                    let d = format!("M {x1:.1} {y1:.1} C {mx:.1} {y1:.1}, {mx:.1} {y2:.1}, {x2:.1} {y2:.1}");
+                                    rsx! {
+                                        path {
+                                            d: "{d}",
+                                            fill: "none",
+                                            stroke: "{mcol}",
+                                            stroke_width: "2",
+                                            stroke_dasharray: "4 3",
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Commit dots, IDs & tags
+                for (i, c) in git.commits.iter().enumerate() {
+                    {
+                        let (x, y) = coords[i];
+                        let col = branch_colors[c.branch % branch_colors.len()];
+                        let r = if c.highlight { "9" } else { "7" };
+                        rsx! {
+                            g {
+                                circle {
+                                    cx: "{x}",
+                                    cy: "{y}",
+                                    r: "{r}",
+                                    fill: "{col}",
+                                    stroke: "{dot_stroke}",
+                                    stroke_width: "2",
+                                }
+                                text {
+                                    x: "{x}",
+                                    y: "{y + 21.0}",
+                                    text_anchor: "middle",
+                                    font_size: "10",
+                                    font_family: "monospace",
+                                    fill: "{label_col}",
+                                    "{c.id}"
+                                }
+                                if !c.tag.is_empty() {
+                                    rect {
+                                        x: "{x - (c.tag.len() as f64 * 3.5 + 6.0)}",
+                                        y: "{y - 28.0}",
+                                        width: "{c.tag.len() as f64 * 7.0 + 12.0}",
+                                        height: "16",
+                                        rx: "4",
+                                        fill: "{col}",
+                                    }
+                                    text {
+                                        x: "{x}",
+                                        y: "{y - 17.0}",
+                                        text_anchor: "middle",
+                                        font_size: "10",
+                                        font_weight: "600",
+                                        fill: "#ffffff",
+                                        "{c.tag}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MermaidShape {
+    Rect,
+    Rounded,
+    Diamond,
+    Circle,
+    Cylinder,
+}
+
+struct MermaidNode {
+    id: String,
+    label: String,
+    shape: MermaidShape,
+}
+
+struct MermaidEdge {
+    from: usize,
+    to: usize,
+    label: String,
+    dashed: bool,
+    thick: bool,
+    has_arrow: bool,
+}
+
+struct MermaidGraph {
+    nodes: Vec<MermaidNode>,
+    edges: Vec<MermaidEdge>,
+    horizontal: bool,
+}
+
+fn parse_mermaid_node_token(raw: &str) -> (String, String, MermaidShape) {
+    let trimmed = raw.trim().trim_end_matches(';').trim();
+    if let Some((a, b)) = trimmed.split_once("[(") {
+        let lbl = b.trim_end_matches(")]").trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Cylinder);
+    }
+    if let Some((a, b)) = trimmed.split_once("((") {
+        let lbl = b.trim_end_matches("))").trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Circle);
+    }
+    if let Some((a, b)) = trimmed.split_once("([") {
+        let lbl = b.trim_end_matches("])").trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Rounded);
+    }
+    if let Some((a, b)) = trimmed.split_once('[') {
+        let lbl = b.trim_end_matches(']').trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Rect);
+    }
+    if let Some((a, b)) = trimmed.split_once('(') {
+        let lbl = b.trim_end_matches(')').trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Rounded);
+    }
+    if let Some((a, b)) = trimmed.split_once('{') {
+        let lbl = b.trim_end_matches('}').trim_matches('"').trim();
+        return (a.trim().to_string(), lbl.to_string(), MermaidShape::Diamond);
+    }
+    (trimmed.to_string(), trimmed.to_string(), MermaidShape::Rect)
+}
+
+fn find_next_mermaid_op(s: &str) -> Option<(usize, usize, bool, bool, bool)> {
+    // Returns (byte_start, byte_len, dashed, thick, has_arrow)
+    let ops = [
+        ("-.->", true, false, true),
+        ("-.-", true, false, false),
+        ("==>", false, true, true),
+        ("===", false, true, false),
+        ("-->", false, false, true),
+        ("---", false, false, false),
+    ];
+    let mut best: Option<(usize, usize, bool, bool, bool)> = None;
+    for (pat, dashed, thick, arrow) in ops {
+        if let Some(pos) = s.find(pat) {
+            if best.is_none_or(|(bpos, _, _, _, _)| pos < bpos) {
+                best = Some((pos, pat.len(), dashed, thick, arrow));
+            }
+        }
+    }
+    best
+}
+
+fn parse_mermaid_flowchart(code: &str) -> MermaidGraph {
+    let mut nodes: Vec<MermaidNode> = Vec::new();
+    let mut edges: Vec<MermaidEdge> = Vec::new();
+    let mut horizontal = false;
+
+    let mut get_or_insert = |raw: &str| -> usize {
+        let (id, label, shape) = parse_mermaid_node_token(raw);
+        if let Some(pos) = nodes.iter().position(|n| n.id == id) {
+            if !label.is_empty() && nodes[pos].label == nodes[pos].id && label != id {
+                nodes[pos].label = label;
+                nodes[pos].shape = shape;
+            }
+            pos
+        } else {
+            nodes.push(MermaidNode { id, label, shape });
+            nodes.len() - 1
+        }
+    };
+
+    for line in code.lines() {
+        let t = line.trim();
+        if t.is_empty()
+            || t.starts_with("%%")
+            || t.starts_with("subgraph ")
+            || t == "end"
+            || t.starts_with("style ")
+            || t.starts_with("classDef ")
+            || t.starts_with("class ")
+        {
+            continue;
+        }
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("graph ") || low.starts_with("flowchart ") {
+            if low.contains(" lr") || low.contains(" rl") {
+                horizontal = true;
+            }
+            continue;
+        }
+
+        // Parse chained edges on a single line (e.g. `A --> B -->|ok| C`)
+        let mut rest = t;
+        let mut prev_node: Option<usize> = None;
+        let mut matched_op = false;
+        while let Some((pos, op_len, dashed, thick, has_arrow)) = find_next_mermaid_op(rest) {
+            matched_op = true;
+            let lhs = rest[..pos].trim();
+            let u = if !lhs.is_empty() {
+                get_or_insert(lhs)
+            } else if let Some(p) = prev_node {
+                p
+            } else {
+                break;
+            };
+            let after_op = rest[pos + op_len..].trim_start();
+            let (lbl, rhs_start) = if let Some(after_bar) = after_op.strip_prefix('|') {
+                if let Some((l, rem)) = after_bar.split_once('|') {
+                    (l.trim().to_string(), rem.trim_start())
+                } else {
+                    (String::new(), after_op)
+                }
+            } else {
+                (String::new(), after_op)
+            };
+
+            // Determine where the target node ends (either at next operator or end of line)
+            let next_op = find_next_mermaid_op(rhs_start);
+            let target_slice = match next_op {
+                Some((npos, _, _, _, _)) => rhs_start[..npos].trim(),
+                None => rhs_start.trim(),
+            };
+            if target_slice.is_empty() {
+                break;
+            }
+            let v = get_or_insert(target_slice);
+            edges.push(MermaidEdge {
+                from: u,
+                to: v,
+                label: lbl,
+                dashed,
+                thick,
+                has_arrow,
+            });
+            prev_node = Some(v);
+            match next_op {
+                Some((npos, _, _, _, _)) => rest = &rhs_start[npos..],
+                None => break,
+            }
+        }
+
+        // Standalone node declaration without an edge (e.g. `A[Standalone Node]`)
+        if !matched_op && (t.contains('[') || t.contains('(') || t.contains('{')) {
+            let _ = get_or_insert(t);
+        }
+    }
+
+    MermaidGraph {
+        nodes,
+        edges,
+        horizontal,
+    }
+}
+
+fn render_mermaid_svg(g: &MermaidGraph, dark: bool) -> Element {
+    let n = g.nodes.len();
+    let box_h = 44.0_f64;
+    let layer_gap = 64.0_f64;
+    let sibling_gap = 32.0_f64;
+    let pad = 48.0_f64;
+
+    let widths: Vec<f64> = g
+        .nodes
+        .iter()
+        .map(|node| {
+            let base = (node.label.chars().count() as f64) * 7.8 + 36.0;
+            if node.shape == MermaidShape::Diamond {
+                base.clamp(124.0, 220.0)
+            } else {
+                base.clamp(112.0, 240.0)
+            }
+        })
+        .collect();
+
+    // 1. Classify back-edges via DFS so cycles (e.g. K -> D, L -> E) never corrupt layer ranks.
+    let mut adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
+    for (e_idx, e) in g.edges.iter().enumerate() {
+        adj[e.from].push((e.to, e_idx));
+    }
+    let mut state_dfs = vec![0u8; n]; // 0=unvisited, 1=on_stack, 2=done
+    let mut is_back_edge = vec![false; g.edges.len()];
+    fn dfs_cycle(
+        u: usize,
+        adj: &[Vec<(usize, usize)>],
+        state: &mut [u8],
+        is_back: &mut [bool],
+    ) {
+        state[u] = 1;
+        for &(v, e_idx) in &adj[u] {
+            if u == v || state[v] == 1 {
+                is_back[e_idx] = true;
+            } else if state[v] == 0 {
+                dfs_cycle(v, adj, state, is_back);
+            }
+        }
+        state[u] = 2;
+    }
+    for i in 0..n {
+        if state_dfs[i] == 0 {
+            dfs_cycle(i, &adj, &mut state_dfs, &mut is_back_edge);
+        }
+    }
+
+    // 2. Assign topological layers (longest path in DAG of non-back edges).
+    let mut layer = vec![0usize; n];
+    let mut dag_in_deg = vec![0usize; n];
+    for (e_idx, e) in g.edges.iter().enumerate() {
+        if !is_back_edge[e_idx] {
+            dag_in_deg[e.to] += 1;
+        }
+    }
+    let mut queue: std::collections::VecDeque<usize> =
+        (0..n).filter(|&i| dag_in_deg[i] == 0).collect();
+    let mut topo_order = Vec::with_capacity(n);
+    while let Some(u) = queue.pop_front() {
+        topo_order.push(u);
+        for &(v, e_idx) in &adj[u] {
+            if is_back_edge[e_idx] {
+                continue;
+            }
+            if layer[v] < layer[u] + 1 {
+                layer[v] = layer[u] + 1;
+            }
+            dag_in_deg[v] = dag_in_deg[v].saturating_sub(1);
+            if dag_in_deg[v] == 0 {
+                queue.push_back(v);
+            }
+        }
+    }
+
+    let max_layer = layer.iter().copied().max().unwrap_or(0);
+    let mut layers: Vec<Vec<usize>> = vec![Vec::new(); max_layer + 1];
+    for (idx, &l) in layer.iter().enumerate() {
+        layers[l].push(idx);
+    }
+
+    let mut positions: Vec<(f64, f64)> = vec![(0.0, 0.0); n];
+    let (mut vw, mut vh) = if g.horizontal {
+        let mut layer_x = vec![pad; max_layer + 1];
+        for l in 1..=max_layer {
+            let prev_max_w = layers[l - 1]
+                .iter()
+                .map(|&i| widths[i])
+                .fold(112.0_f64, f64::max);
+            layer_x[l] = layer_x[l - 1] + prev_max_w + layer_gap;
+        }
+        let max_col_h = layers
+            .iter()
+            .map(|col| (col.len() as f64) * box_h + (col.len().saturating_sub(1) as f64) * sibling_gap)
+            .fold(box_h, f64::max);
+        for (l, col) in layers.iter().enumerate() {
+            let col_h = (col.len() as f64) * box_h + (col.len().saturating_sub(1) as f64) * sibling_gap;
+            let start_y = pad + (max_col_h - col_h) * 0.5;
+            for (row_idx, &node_idx) in col.iter().enumerate() {
+                positions[node_idx] = (layer_x[l], start_y + (row_idx as f64) * (box_h + sibling_gap));
+            }
+        }
+        let last_w = layers
+            .last()
+            .map(|col| col.iter().map(|&i| widths[i]).fold(112.0_f64, f64::max))
+            .unwrap_or(120.0);
+        (layer_x[max_layer] + last_w + pad, max_col_h + pad * 2.0)
+    } else {
+        let max_row_w = layers
+            .iter()
+            .map(|row| {
+                let sum_w: f64 = row.iter().map(|&i| widths[i]).sum();
+                sum_w + (row.len().saturating_sub(1) as f64) * sibling_gap
+            })
+            .fold(120.0_f64, f64::max);
+        for (l, row) in layers.iter().enumerate() {
+            let row_w: f64 = row.iter().map(|&i| widths[i]).sum::<f64>()
+                + (row.len().saturating_sub(1) as f64) * sibling_gap;
+            let mut cur_x = pad + (max_row_w - row_w) * 0.5;
+            let cur_y = pad + (l as f64) * (box_h + layer_gap);
+            for &node_idx in row {
+                positions[node_idx] = (cur_x, cur_y);
+                cur_x += widths[node_idx] + sibling_gap;
+            }
+        }
+        (
+            max_row_w + pad * 2.0,
+            (max_layer as f64 + 1.0) * box_h + (max_layer as f64) * layer_gap + pad * 2.0,
+        )
+    };
+
+    let back_count = is_back_edge.iter().filter(|&&b| b).count();
+    if back_count > 0 {
+        if g.horizontal {
+            vh += (back_count as f64) * 24.0;
+        } else {
+            vw += (back_count as f64) * 26.0;
+        }
+    }
+
+    let view_box = format!("0 0 {:.0} {:.0}", vw.max(220.0), vh.max(140.0));
+    let node_fill = if dark { "#1e293b" } else { "#e8f2ff" };
+    let node_stroke = if dark { "#818cf8" } else { "#93c5fd" };
+    let node_text = if dark { "#f8fafc" } else { "#0f4c81" };
+    let edge_col = if dark { "#94a3b8" } else { "#64748b" };
+    let label_bg = if dark { "#0f172a" } else { "#ffffff" };
+
+    let mut back_lane = 0usize;
+
+    rsx! {
+        div { class: "w-full overflow-x-auto bg-background/60 p-3",
+            svg {
+                class: "mx-auto max-h-[560px] select-none",
+                style: "min-width: 280px;",
+                view_box: "{view_box}",
+                for (e_idx, e) in g.edges.iter().enumerate() {
+                    {
+                        let (x1, y1) = positions[e.from];
+                        let (x2, y2) = positions[e.to];
+                        let w1 = widths[e.from];
+                        let w2 = widths[e.to];
+                        let is_back = is_back_edge[e_idx];
+                        let (d, mx, my, arrow_pts) = if is_back {
+                            back_lane += 1;
+                            let lane_offset = 24.0 + (back_lane as f64) * 22.0;
+                            if g.horizontal {
+                                let sx = x1 + w1 * 0.5;
+                                let sy = y1 + box_h;
+                                let ex = x2 + w2 * 0.5;
+                                let ey = y2 + box_h;
+                                let rail_y = vh - pad * 0.5 - (back_lane as f64) * 18.0;
+                                let d = format!("M {sx:.1} {sy:.1} L {sx:.1} {rail_y:.1} L {ex:.1} {rail_y:.1} L {ex:.1} {ey:.1}");
+                                let pts = format!("{ex},{ey} {},{} {},{}", ex - 4.0, ey + 7.0, ex + 4.0, ey + 7.0);
+                                (d, (sx + ex) * 0.5, rail_y, pts)
+                            } else {
+                                let sx = x1 + w1;
+                                let sy = y1 + box_h * 0.5;
+                                let ex = x2 + w2;
+                                let ey = y2 + box_h * 0.5;
+                                let rail_x = (vw - pad * 0.4) - ((back_count - back_lane) as f64) * 22.0;
+                                let d = format!("M {sx:.1} {sy:.1} L {rail_x:.1} {sy:.1} L {rail_x:.1} {ey:.1} L {ex:.1} {ey:.1}");
+                                let pts = format!("{ex},{ey} {},{} {},{}", ex + 7.0, ey - 4.0, ex + 7.0, ey + 4.0);
+                                let _ = lane_offset;
+                                (d, rail_x, (sy + ey) * 0.5, pts)
+                            }
+                        } else if g.horizontal {
+                            let sx = x1 + w1;
+                            let sy = y1 + box_h * 0.5;
+                            let ex = x2;
+                            let ey = y2 + box_h * 0.5;
+                            let dx = ((ex - sx).abs() * 0.5).max(24.0);
+                            let d = format!("M {sx:.1} {sy:.1} C {:.1} {sy:.1}, {:.1} {ey:.1}, {ex:.1} {ey:.1}", sx + dx, ex - dx);
+                            let pts = format!("{ex},{ey} {},{} {},{}", ex - 7.0, ey - 4.0, ex - 7.0, ey + 4.0);
+                            (d, (sx + ex) * 0.5, (sy + ey) * 0.5, pts)
+                        } else {
+                            let sx = x1 + w1 * 0.5;
+                            let sy = y1 + box_h;
+                            let ex = x2 + w2 * 0.5;
+                            let ey = y2;
+                            let mid_y = (sy + ey) * 0.5;
+                            let d = if (sx - ex).abs() < 2.0 {
+                                format!("M {sx:.1} {sy:.1} L {ex:.1} {ey:.1}")
+                            } else {
+                                format!("M {sx:.1} {sy:.1} L {sx:.1} {mid_y:.1} L {ex:.1} {mid_y:.1} L {ex:.1} {ey:.1}")
+                            };
+                            let pts = format!("{ex},{ey} {},{} {},{}", ex - 4.0, ey - 7.0, ex + 4.0, ey - 7.0);
+                            (d, (sx + ex) * 0.5, mid_y, pts)
+                        };
+                        let sw = if e.thick { "2.4" } else { "1.4" };
+                        let dash = if e.dashed { "5 4" } else { "" };
+                        rsx! {
+                            g {
+                                path {
+                                    d: "{d}",
+                                    fill: "none",
+                                    stroke: "{edge_col}",
+                                    stroke_width: "{sw}",
+                                    stroke_dasharray: "{dash}",
+                                    stroke_linejoin: "round",
+                                }
+                                if e.has_arrow {
+                                    polygon {
+                                        points: "{arrow_pts}",
+                                        fill: "{edge_col}",
+                                    }
+                                }
+                                if !e.label.is_empty() {
+                                    rect {
+                                        x: "{mx - (e.label.len() as f64 * 3.8 + 8.0)}",
+                                        y: "{my - 10.0}",
+                                        width: "{e.label.len() as f64 * 7.6 + 16.0}",
+                                        height: "20",
+                                        rx: "10",
+                                        fill: "{label_bg}",
+                                        stroke: "{node_stroke}",
+                                        stroke_width: "1",
+                                    }
+                                    text {
+                                        x: "{mx}",
+                                        y: "{my + 3.5}",
+                                        text_anchor: "middle",
+                                        font_size: "11",
+                                        fill: "{node_text}",
+                                        "{e.label}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (i, node) in g.nodes.iter().enumerate() {
+                    {
+                        let (x, y) = positions[i];
+                        let bw = widths[i];
+                        let cx = x + bw * 0.5;
+                        let cy = y + box_h * 0.5;
+                        rsx! {
+                            g {
+                                match node.shape {
+                                    MermaidShape::Diamond => {
+                                        let pts = format!("{cx},{y} {},{cy} {cx},{} {x},{cy}", x + bw, y + box_h);
+                                        rsx! {
+                                            polygon {
+                                                points: "{pts}",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                        }
+                                    }
+                                    MermaidShape::Circle => rsx! {
+                                        ellipse {
+                                            cx: "{cx}",
+                                            cy: "{cy}",
+                                            rx: "{bw * 0.5}",
+                                            ry: "{box_h * 0.5}",
+                                            fill: "{node_fill}",
+                                            stroke: "{node_stroke}",
+                                            stroke_width: "1.5",
+                                        }
+                                    },
+                                    MermaidShape::Cylinder => rsx! {
+                                        g {
+                                            rect {
+                                                x: "{x}",
+                                                y: "{y + 6.0}",
+                                                width: "{bw}",
+                                                height: "{box_h - 12.0}",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                            ellipse {
+                                                cx: "{cx}",
+                                                cy: "{y + box_h - 6.0}",
+                                                rx: "{bw * 0.5}",
+                                                ry: "6",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                            ellipse {
+                                                cx: "{cx}",
+                                                cy: "{y + 6.0}",
+                                                rx: "{bw * 0.5}",
+                                                ry: "6",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                        }
+                                    },
+                                    MermaidShape::Rounded | MermaidShape::Rect => {
+                                        let rx = if node.shape == MermaidShape::Rounded { "20" } else { "8" };
+                                        rsx! {
+                                            rect {
+                                                x: "{x}",
+                                                y: "{y}",
+                                                width: "{bw}",
+                                                height: "{box_h}",
+                                                rx: "{rx}",
+                                                ry: "{rx}",
+                                                fill: "{node_fill}",
+                                                stroke: "{node_stroke}",
+                                                stroke_width: "1.5",
+                                            }
+                                        }
+                                    }
+                                }
+                                text {
+                                    x: "{cx}",
+                                    y: "{cy + 4.0}",
+                                    text_anchor: "middle",
+                                    font_size: "12",
+                                    font_weight: "500",
+                                    fill: "{node_text}",
+                                    "{node.label}"
+                                }
+                            }
                         }
                     }
                 }

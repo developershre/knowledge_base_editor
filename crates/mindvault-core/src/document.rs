@@ -123,6 +123,12 @@ pub enum InlineSpan {
     Strikethrough(String),
     Highlight(String),
     Code(String),
+    Math(String),
+    Superscript(String),
+    Subscript(String),
+    Kbd(String),
+    FootnoteRef(String),
+    Html(String),
     WikiLink(String),
     Embed(String),
     Tag(String),
@@ -246,8 +252,37 @@ pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
     let mut strikethrough = false;
     let mut link_url: Option<String> = None;
     let mut link_label = String::new();
+    let mut html_capture: Option<(String, String, String)> = None; // (tag_name, raw_html, inner_text)
 
     for event in Parser::new_ext(line, options) {
+        if let Some((ref tag_name, ref mut raw_html, ref mut inner_text)) = html_capture {
+            match event {
+                Event::Text(t) | Event::Code(t) => {
+                    raw_html.push_str(&t);
+                    inner_text.push_str(&t);
+                    continue;
+                }
+                Event::InlineHtml(h) | Event::Html(h) => {
+                    raw_html.push_str(&h);
+                    let close_pat = format!("</{tag_name}>");
+                    if h.trim().to_ascii_lowercase() == close_pat {
+                        let (tname, full_html, inner) = html_capture.take().expect("just matched");
+                        if tname == "kbd" {
+                            spans.push(InlineSpan::Kbd(inner.trim().to_string()));
+                        } else {
+                            spans.push(InlineSpan::Html(full_html));
+                        }
+                    }
+                    continue;
+                }
+                _ => {
+                    if let Some((_, full_html, _)) = html_capture.take() {
+                        spans.push(InlineSpan::Html(full_html));
+                    }
+                }
+            }
+        }
+
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => {}
@@ -304,7 +339,30 @@ pub fn parse_inline_line(line: &str) -> Option<Vec<InlineSpan>> {
                 flush_plain(&mut plain, &mut spans);
                 plain.push('\n');
             }
-            Event::Html(_) | Event::InlineHtml(_) => return None,
+            Event::Html(h) | Event::InlineHtml(h) => {
+                flush_plain(&mut plain, &mut spans);
+                let trimmed = h.trim();
+                if trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
+                    continue;
+                }
+                if trimmed.starts_with('<') && !trimmed.starts_with("</") && !trimmed.ends_with("/>") {
+                    let tag_name: String = trimmed[1..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric())
+                        .collect::<String>()
+                        .to_ascii_lowercase();
+                    if !tag_name.is_empty() && !matches!(tag_name.as_str(), "br" | "hr" | "img") {
+                        let close_pat = format!("</{tag_name}>");
+                        if trimmed.to_ascii_lowercase().contains(&close_pat) {
+                            spans.push(InlineSpan::Html(h.to_string()));
+                        } else {
+                            html_capture = Some((tag_name, h.to_string(), String::new()));
+                        }
+                        continue;
+                    }
+                }
+                spans.push(InlineSpan::Html(h.to_string()));
+            }
             _ => {}
         }
     }
@@ -364,6 +422,120 @@ fn split_obsidian_inline(text: &str, out: &mut Vec<InlineSpan>) {
                     let inner = text[i + 2..i + 2 + end_rel].to_string();
                     out.push(InlineSpan::Highlight(inner));
                     i = i + 2 + end_rel + 2;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        // $inline math$ (must not start with $$ and must have non-whitespace inner boundaries)
+        if bytes[i] == b'$' && !text[i..].starts_with("$$") {
+            if let Some(end_rel) = text[i + 1..].find('$') {
+                let inner = &text[i + 1..i + 1 + end_rel];
+                if !inner.is_empty()
+                    && !inner.contains('\n')
+                    && !inner.starts_with(char::is_whitespace)
+                    && !inner.ends_with(char::is_whitespace)
+                {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    out.push(InlineSpan::Math(inner.to_string()));
+                    i = i + 1 + end_rel + 1;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        // [^footnote]
+        if text[i..].starts_with("[^") {
+            if let Some(end_rel) = text[i + 2..].find(']') {
+                let id = text[i + 2..i + 2 + end_rel].trim();
+                if !id.is_empty() && !id.contains('\n') {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    out.push(InlineSpan::FootnoteRef(id.to_string()));
+                    i = i + 2 + end_rel + 1;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        // <kbd>key</kbd> or paired inline HTML (<tag...>inner</tag>) or self-closing (<br>, <hr>, <img...>)
+        if bytes[i] == b'<' {
+            if text[i..].starts_with("<kbd>") {
+                if let Some(end_rel) = text[i + 5..].find("</kbd>") {
+                    let inner = text[i + 5..i + 5 + end_rel].trim();
+                    if !inner.is_empty() {
+                        if i > plain_start {
+                            out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                        }
+                        out.push(InlineSpan::Kbd(inner.to_string()));
+                        i = i + 5 + end_rel + 6;
+                        plain_start = i;
+                        continue;
+                    }
+                }
+            } else if let Some(gt_rel) = text[i + 1..].find('>') {
+                let tag_inside = &text[i + 1..i + 1 + gt_rel];
+                let tag_name = tag_inside
+                    .trim()
+                    .trim_start_matches('/')
+                    .split(|c: char| c.is_whitespace() || c == '/')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if !tag_name.is_empty() && tag_name.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                    let close_pat = format!("</{tag_name}>");
+                    let after_open = i + 1 + gt_rel + 1;
+                    if tag_inside.trim_end().ends_with('/')
+                        || matches!(tag_name.as_str(), "br" | "hr" | "img")
+                    {
+                        if i > plain_start {
+                            out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                        }
+                        out.push(InlineSpan::Html(text[i..after_open].to_string()));
+                        i = after_open;
+                        plain_start = i;
+                        continue;
+                    } else if let Some(close_rel) = text[after_open..].to_ascii_lowercase().find(&close_pat) {
+                        let end_pos = after_open + close_rel + close_pat.len();
+                        if i > plain_start {
+                            out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                        }
+                        out.push(InlineSpan::Html(text[i..end_pos].to_string()));
+                        i = end_pos;
+                        plain_start = i;
+                        continue;
+                    }
+                }
+            }
+        }
+        // ^superscript^
+        if bytes[i] == b'^' {
+            if let Some(end_rel) = text[i + 1..].find('^') {
+                let inner = &text[i + 1..i + 1 + end_rel];
+                if !inner.is_empty() && !inner.contains('\n') && !inner.contains(' ') {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    out.push(InlineSpan::Superscript(inner.to_string()));
+                    i = i + 1 + end_rel + 1;
+                    plain_start = i;
+                    continue;
+                }
+            }
+        }
+        // ~subscript~ (not ~~strikethrough~~)
+        if bytes[i] == b'~' && !text[i..].starts_with("~~") {
+            if let Some(end_rel) = text[i + 1..].find('~') {
+                let inner = &text[i + 1..i + 1 + end_rel];
+                if !inner.is_empty() && !inner.contains('\n') && !inner.contains(' ') {
+                    if i > plain_start {
+                        out.push(InlineSpan::Text(text[plain_start..i].to_string()));
+                    }
+                    out.push(InlineSpan::Subscript(inner.to_string()));
+                    i = i + 1 + end_rel + 1;
                     plain_start = i;
                     continue;
                 }

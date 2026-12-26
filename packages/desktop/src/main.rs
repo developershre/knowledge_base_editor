@@ -438,11 +438,17 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let mut canvas_title_input = use_signal(String::new);
     let mut cmd_query = use_signal(String::new);
     let mut cmd_selected = use_signal(|| 0usize);
+    let mut goto_line_input = use_signal(String::new);
 
     rsx! {
         // Global app resources
         document::Link { rel: "stylesheet", href: ui::TAILWIND_CSS }
         document::Link { rel: "stylesheet", href: MAIN_CSS }
+        document::Link { rel: "stylesheet", href: asset!("/assets/editor/editor.css") }
+        document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/dark.css") }
+        document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/light.css") }
+        document::Script { src: asset!("/assets/editor/vendor/codemirror.bundle.js") }
+        document::Script { src: asset!("/assets/editor/editor.js") }
 
         div {
             tabindex: 0,
@@ -458,7 +464,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 } else {
                     ""
                 };
-                format!("{theme_cls}{gpu_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none{resize_cls}")
+                format!("{theme_cls}{gpu_cls}h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground outline-none focus:outline-none focus-visible:outline-none{resize_cls}")
             },
             onmousemove: move |e: MouseEvent| {
                 if (state.resizing_left_sidebar)() {
@@ -526,6 +532,87 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         state.about_open.set(false);
                         return;
                     }
+                    if (state.go_to_line_open)() {
+                        e.prevent_default();
+                        state.go_to_line_open.set(false);
+                        return;
+                    }
+                }
+
+                if alt && !ctrl {
+                    match e.key() {
+                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
+                            e.prevent_default();
+                            let next = !(state.word_wrap)();
+                            state.word_wrap.set(next);
+                            state.notify(if next { "Word Wrap: On" } else { "Word Wrap: Off" });
+                            return;
+                        }
+                        Key::Character(ref ch) if ch.eq_ignore_ascii_case("g") => {
+                            if (state.active_note_path)().is_some() {
+                                e.prevent_default();
+                                goto_line_input.set(String::new());
+                                state.go_to_line_open.set(true);
+                                return;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                if !ctrl && !alt && shift {
+                    let dir_gran = match e.key() {
+                        Key::ArrowUp => Some(("backward", "line")),
+                        Key::ArrowDown => Some(("forward", "line")),
+                        Key::ArrowLeft => Some(("backward", "character")),
+                        Key::ArrowRight => Some(("forward", "character")),
+                        _ => None,
+                    };
+                    if let Some((dir, gran)) = dir_gran {
+                        if (state.active_page)() == state::ActivePage::Workspace
+                            && (state.active_note_path)().is_some()
+                        {
+                            e.prevent_default();
+                            let _ = dioxus::document::eval(&format!(
+                                r#"
+                                const el = document.activeElement;
+                                if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable || el.closest?.('.cm-content'))) {{
+                                    return;
+                                }}
+                                const sel = window.getSelection && window.getSelection();
+                                const noteEl = document.querySelector('[data-print-note="true"]');
+                                if (sel && noteEl) {{
+                                    if (sel.rangeCount === 0) {{
+                                        const firstLine = noteEl.querySelector('[data-line-idx]');
+                                        if (firstLine) {{
+                                            const r = document.createRange();
+                                            r.selectNodeContents(firstLine);
+                                            r.collapse(true);
+                                            sel.removeAllRanges();
+                                            sel.addRange(r);
+                                        }}
+                                    }}
+                                    if (typeof sel.modify === 'function') {{
+                                        sel.modify('extend', '{dir}', '{gran}');
+                                    }}
+                                }}
+                                "#
+                            ));
+                            return;
+                        }
+                    }
+                }
+
+                if !ctrl && !alt && matches!(e.key(), Key::Backspace | Key::Delete) {
+                    if (state.active_page)() == state::ActivePage::Workspace
+                        && (state.active_note_path)().is_some()
+                        && (state.active_doc_editable)()
+                    {
+                        let mut st = state;
+                        spawn(async move {
+                            st.delete_selected_note_lines().await;
+                        });
+                    }
                 }
 
                 if alt && !ctrl {
@@ -548,6 +635,18 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     return;
                 }
                 match e.key() {
+                    Key::Character(ref ch) if ch == "=" || ch == "+" => {
+                        e.prevent_default();
+                        state.adjust_font_size(1);
+                    }
+                    Key::Character(ref ch) if ch == "-" || ch == "_" => {
+                        e.prevent_default();
+                        state.adjust_font_size(-1);
+                    }
+                    Key::Character(ref ch) if ch == "0" => {
+                        e.prevent_default();
+                        state.reset_font_size();
+                    }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("s") => {
                         e.prevent_default();
                         state.save_active_note();
@@ -580,8 +679,81 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") => {
                         e.prevent_default();
+                        state.open_find_in_note(false);
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("h") => {
+                        e.prevent_default();
+                        state.open_find_in_note(true);
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("a") && !shift => {
+                        if (state.active_page)() == state::ActivePage::Workspace
+                            && (state.active_note_path)().is_some()
+                        {
+                            let mut st = state;
+                            spawn(async move {
+                                let mut eval = dioxus::document::eval(
+                                    r#"
+                                    const el = document.activeElement;
+                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable || el.closest?.('.cm-content'));
+                                    dioxus.send(Boolean(inNative));
+                                    "#,
+                                );
+                                let in_native = eval.recv::<bool>().await.unwrap_or(false);
+                                if !in_native {
+                                    st.perform_edit_action("select_all");
+                                }
+                            });
+                        }
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") && shift => {
                         if (state.active_note_path)().is_some() {
-                            state.find_in_note_open.set(true);
+                            let mut st = state;
+                            spawn(async move {
+                                let mut eval = dioxus::document::eval(
+                                    r#"
+                                    const el = document.activeElement;
+                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
+                                    dioxus.send(Boolean(inNative));
+                                    "#,
+                                );
+                                if !eval.recv::<bool>().await.unwrap_or(false) {
+                                    st.redo_note();
+                                }
+                            });
+                        }
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("z") => {
+                        if (state.active_note_path)().is_some() {
+                            let mut st = state;
+                            spawn(async move {
+                                let mut eval = dioxus::document::eval(
+                                    r#"
+                                    const el = document.activeElement;
+                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
+                                    dioxus.send(Boolean(inNative));
+                                    "#,
+                                );
+                                if !eval.recv::<bool>().await.unwrap_or(false) {
+                                    st.undo_note();
+                                }
+                            });
+                        }
+                    }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("y") => {
+                        if (state.active_note_path)().is_some() {
+                            let mut st = state;
+                            spawn(async move {
+                                let mut eval = dioxus::document::eval(
+                                    r#"
+                                    const el = document.activeElement;
+                                    const inNative = el && (el.tagName === 'TEXTAREA' || el.isContentEditable || el.closest?.('.cm-content'));
+                                    dioxus.send(Boolean(inNative));
+                                    "#,
+                                );
+                                if !eval.recv::<bool>().await.unwrap_or(false) {
+                                    st.redo_note();
+                                }
+                            });
                         }
                     }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("p") => {
@@ -728,6 +900,42 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                 let win_list = window.clone();
 
                 rsx! {
+            if (state.go_to_line_open)() {
+                div {
+                    class: "fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-24 p-4",
+                    onclick: move |_| state.go_to_line_open.set(false),
+                    div {
+                        class: "w-full max-w-xs rounded-lg border border-border bg-popover p-3 shadow-2xl space-y-2 text-xs",
+                        onclick: move |e| e.stop_propagation(),
+                        div { class: "font-medium text-foreground", "Go to Line (Alt+G)" }
+                        input {
+                            r#type: "text",
+                            placeholder: "Enter line number...",
+                            autofocus: true,
+                            class: "w-full h-8 rounded border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:border-primary",
+                            value: "{goto_line_input}",
+                            onmounted: move |evt: MountedEvent| {
+                                spawn(async move {
+                                    let _ = evt.set_focus(true).await;
+                                });
+                            },
+                            oninput: move |e| goto_line_input.set(e.value()),
+                            onkeydown: move |e: KeyboardEvent| {
+                                if e.key() == Key::Escape {
+                                    state.go_to_line_open.set(false);
+                                } else if e.key() == Key::Enter {
+                                    if let Ok(line_num) = goto_line_input().trim().parse::<usize>() {
+                                        let target = line_num.saturating_sub(1);
+                                        state.pending_goto_line.set(Some(target));
+                                        state.go_to_line_open.set(false);
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+
                     Dialog {
                         open: command_palette_open,
                         on_open_change: move |open: bool| {
@@ -1120,9 +1328,7 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
             state.editor_mode.set(next);
         }
         "find_note" => {
-            if (state.active_note_path)().is_some() {
-                state.find_in_note_open.set(true);
-            }
+            state.open_find_in_note(false);
         }
         "search_vault" => {
             state.left_sidebar_open.set(true);

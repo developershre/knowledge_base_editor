@@ -188,6 +188,17 @@ pub struct WorkspaceState {
     pub find_in_note_open: Signal<bool>,
     pub find_in_note_query: Signal<String>,
     pub find_in_note_index: Signal<usize>,
+    pub find_replace_open: Signal<bool>,
+    pub find_replace_text: Signal<String>,
+    pub find_match_case: Signal<bool>,
+    pub find_focus_seq: Signal<u64>,
+    pub note_undo_stack: Signal<Vec<String>>,
+    pub note_redo_stack: Signal<Vec<String>>,
+    pub vault_watcher_gen: Signal<u64>,
+    pub secondary_note_path: Signal<Option<PathBuf>>,
+    pub word_wrap: Signal<bool>,
+    pub go_to_line_open: Signal<bool>,
+    pub pending_goto_line: Signal<Option<usize>>,
     pub trigger_add_property: Signal<u64>,
     pub bookmarked_notes: Signal<HashSet<PathBuf>>,
     pub language: Signal<AppLanguage>,
@@ -255,7 +266,7 @@ impl WorkspaceState {
             .and_then(|d| d.get_setting("editor_font_size").ok().flatten())
             .and_then(|v| v.parse::<u32>().ok())
             .map(|s| s.clamp(12, 22))
-            .unwrap_or(14);
+            .unwrap_or(16);
         let initial_line_width = app_db
             .as_ref()
             .and_then(|d| d.get_setting("editor_line_width").ok().flatten())
@@ -367,7 +378,7 @@ impl WorkspaceState {
 
         Self {
             dark_mode: use_signal(|| initial_dark),
-            left_sidebar_open: use_signal(|| true),
+            left_sidebar_open: use_signal(|| false),
             left_sidebar_width: use_signal(|| initial_left_w),
             resizing_left_sidebar: use_signal(|| false),
             right_sidebar_open: use_signal(|| false),
@@ -419,6 +430,17 @@ impl WorkspaceState {
             find_in_note_open: use_signal(|| false),
             find_in_note_query: use_signal(String::new),
             find_in_note_index: use_signal(|| 0),
+            find_replace_open: use_signal(|| false),
+            find_replace_text: use_signal(String::new),
+            find_match_case: use_signal(|| false),
+            find_focus_seq: use_signal(|| 0),
+            note_undo_stack: use_signal(Vec::new),
+            note_redo_stack: use_signal(Vec::new),
+            vault_watcher_gen: use_signal(|| 0),
+            secondary_note_path: use_signal(|| None),
+            word_wrap: use_signal(|| true),
+            go_to_line_open: use_signal(|| false),
+            pending_goto_line: use_signal(|| None),
             trigger_add_property: use_signal(|| 0),
             bookmarked_notes: use_signal(HashSet::new),
             language: use_signal(|| initial_lang),
@@ -556,7 +578,7 @@ impl WorkspaceState {
                 self.outgoing_links.set(Vec::new());
                 self.active_tags.set(Vec::new());
                 self.recent_notes.set(Vec::new());
-                self.left_sidebar_open.set(true);
+                self.left_sidebar_open.set(false);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.active_page.set(ActivePage::Workspace);
 
@@ -612,6 +634,7 @@ impl WorkspaceState {
                         self.recent_notes.set(recent);
                         self.vault_stats.set(stats);
                         self.db.set(Some(database));
+                        self.start_vault_watcher(root.clone());
 
                         // Restore vault tabs & active note from .oryntia/workspace.json
                         let mut restored_tabs: Vec<TabItem> = ws_data
@@ -676,6 +699,74 @@ impl WorkspaceState {
                 Err(err) => self.notify(format!("Scan error: {err}")),
             }
         }
+    }
+
+    /// Start a live recursive filesystem watcher for `root`, replacing any previous watcher.
+    fn start_vault_watcher(&mut self, root: PathBuf) {
+        let next_gen = (self.vault_watcher_gen)().wrapping_add(1);
+        self.vault_watcher_gen.set(next_gen);
+
+        let Ok((watcher, std_rx)) = mindvault_core::watcher::VaultWatcher::start(&root) else {
+            return;
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<PathBuf>>();
+        let gen_sig = self.vault_watcher_gen;
+        std::thread::spawn(move || {
+            let _watcher = watcher;
+            while let Ok(ev) = std_rx.recv() {
+                if tx.send(ev.paths).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let mut st = *self;
+        spawn(async move {
+            while let Some(mut batch) = rx.recv().await {
+                if gen_sig() != next_gen {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                while let Ok(more) = rx.try_recv() {
+                    batch.extend(more);
+                }
+                if gen_sig() != next_gen {
+                    break;
+                }
+                let Some(info) = (st.vault)() else {
+                    break;
+                };
+                if info.root_path != root {
+                    break;
+                }
+                st.refresh_tree();
+                if let Some(database) = (st.db)() {
+                    let _ = database.rebuild_index(&root);
+                    if let Ok(stats) = database.stats() {
+                        st.vault_stats.set(stats);
+                    }
+                    if let Ok(tags) = database.all_tags() {
+                        st.all_tags.set(tags);
+                    }
+                }
+                if !(st.is_dirty)() {
+                    if let Some(active_rel) = (st.active_note_path)() {
+                        let norm_active = active_rel.to_string_lossy().replace('\\', "/");
+                        let touched = batch.iter().any(|p| {
+                            p.to_string_lossy().replace('\\', "/") == norm_active
+                        });
+                        if touched {
+                            if let Ok(doc) = VaultManager::read_document(&root, &active_rel) {
+                                if doc.text != (st.active_note_content)() {
+                                    st.active_note_content.set(doc.text);
+                                    st.refresh_active_metadata();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     pub fn is_folder_collapsed(&self, rel_path: &PathBuf) -> bool {
@@ -1210,6 +1301,7 @@ impl WorkspaceState {
         match action {
             "copy" | "cut" => {
                 let is_cut = action == "cut";
+                let mut st = *self;
                 spawn(async move {
                     let mut eval = dioxus::document::eval(&format!(
                         r#"
@@ -1240,6 +1332,9 @@ impl WorkspaceState {
                     if let Ok(text) = eval.recv::<String>().await {
                         if !text.is_empty() {
                             Self::copy_to_clipboard(&text);
+                            if is_cut {
+                                st.delete_selected_note_lines().await;
+                            }
                         }
                     }
                 });
@@ -1292,14 +1387,251 @@ impl WorkspaceState {
                     const el = document.activeElement;
                     if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.select))) {
                         el.select();
-                    } else {
+                    } else if (el && (el.isContentEditable || el.closest?.('.cm-content'))) {
                         document.execCommand && document.execCommand('selectAll');
+                    } else {
+                        const noteEl = document.querySelector('[data-print-note="true"]');
+                        const sel = window.getSelection && window.getSelection();
+                        if (noteEl && sel) {
+                            const range = document.createRange();
+                            range.selectNodeContents(noteEl);
+                            sel.removeAllRanges();
+                            sel.addRange(range);
+                        } else {
+                            document.execCommand && document.execCommand('selectAll');
+                        }
                     }
                     "#,
                 );
             }
+            "undo" => {
+                self.undo_note();
+            }
+            "redo" => {
+                self.redo_note();
+            }
             _ => {}
         }
+    }
+
+    /// Push a snapshot of `active_note_content` onto the note undo stack.
+    pub fn push_note_undo(&mut self) {
+        let cur = (self.active_note_content)();
+        let mut stack = self.note_undo_stack.write();
+        if stack.last().is_some_and(|last| last == &cur) {
+            return;
+        }
+        if stack.len() >= 100 {
+            stack.remove(0);
+        }
+        stack.push(cur);
+        self.note_redo_stack.write().clear();
+    }
+
+    /// Undo the last edit to `active_note_content`.
+    pub fn undo_note(&mut self) {
+        if !(self.active_doc_editable)() {
+            return;
+        }
+        let prev = { self.note_undo_stack.write().pop() };
+        if let Some(prev_content) = prev {
+            let cur = (self.active_note_content)();
+            self.note_redo_stack.write().push(cur);
+            self.active_note_content.set(prev_content);
+            self.is_dirty.set(true);
+        } else {
+            let _ = dioxus::document::eval(
+                "document.execCommand && document.execCommand('undo');",
+            );
+        }
+    }
+
+    /// Redo the last undone edit to `active_note_content`.
+    pub fn redo_note(&mut self) {
+        if !(self.active_doc_editable)() {
+            return;
+        }
+        let next = { self.note_redo_stack.write().pop() };
+        if let Some(next_content) = next {
+            let cur = (self.active_note_content)();
+            self.note_undo_stack.write().push(cur);
+            self.active_note_content.set(next_content);
+            self.is_dirty.set(true);
+        } else {
+            let _ = dioxus::document::eval(
+                "document.execCommand && document.execCommand('redo');",
+            );
+        }
+    }
+
+    /// Delete lines covered by a non-collapsed DOM selection inside the Live Preview page.
+    pub async fn delete_selected_note_lines(&mut self) {
+        if !(self.active_doc_editable)() {
+            return;
+        }
+        let mut eval = dioxus::document::eval(
+            r#"
+            const el = document.activeElement;
+            if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable || el.closest?.('.cm-content'))) {
+                dioxus.send(null);
+                return;
+            }
+            const sel = window.getSelection && window.getSelection();
+            if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+                dioxus.send(null);
+                return;
+            }
+            const noteEl = document.querySelector('[data-print-note="true"]');
+            if (!noteEl) {
+                dioxus.send(null);
+                return;
+            }
+            const range = sel.getRangeAt(0);
+            if (!noteEl.contains(range.startContainer) && !noteEl.contains(range.endContainer)) {
+                dioxus.send(null);
+                return;
+            }
+            const findIdx = (node) => {
+                let cur = node.nodeType === 1 ? node : node.parentElement;
+                while (cur && cur !== noteEl) {
+                    if (cur.hasAttribute && cur.hasAttribute('data-line-idx')) {
+                        return parseInt(cur.getAttribute('data-line-idx'), 10);
+                    }
+                    cur = cur.parentElement;
+                }
+                return null;
+            };
+            let startIdx = findIdx(range.startContainer);
+            let endIdx = findIdx(range.endContainer);
+            const allLineEls = noteEl.querySelectorAll('[data-line-idx]');
+            if (startIdx === null && allLineEls.length > 0) startIdx = 0;
+            if (endIdx === null && allLineEls.length > 0) {
+                const last = allLineEls[allLineEls.length - 1];
+                endIdx = parseInt(last.getAttribute('data-line-idx'), 10);
+            }
+            const selectedText = sel.toString();
+            sel.removeAllRanges();
+            dioxus.send({ start: startIdx, end: endIdx, text: selectedText });
+            "#,
+        );
+        #[derive(serde::Deserialize)]
+        struct SelRange {
+            start: Option<usize>,
+            end: Option<usize>,
+            text: String,
+        }
+        let Ok(Some(sel)) = eval.recv::<Option<SelRange>>().await else {
+            return;
+        };
+        if sel.text.is_empty() {
+            return;
+        }
+        let content = (self.active_note_content)();
+        let (fm_raw, body) = if let Some(after) = content
+            .strip_prefix("---\r\n")
+            .or_else(|| content.strip_prefix("---\n"))
+        {
+            if let Some(end_idx) = after.find("\n---") {
+                let split_at = (content.len() - after.len()) + end_idx + 4;
+                let rest = &content[split_at..];
+                let nl = if rest.starts_with("\r\n") {
+                    2
+                } else if rest.starts_with('\n') {
+                    1
+                } else {
+                    0
+                };
+                (&content[..split_at + nl], &content[split_at + nl..])
+            } else {
+                ("", content.as_str())
+            }
+        } else {
+            ("", content.as_str())
+        };
+
+        self.push_note_undo();
+        let mut lines: Vec<String> = body
+            .split('\n')
+            .map(|s| s.trim_end_matches('\r').to_string())
+            .collect();
+        if lines.is_empty() {
+            return;
+        }
+        if let (Some(s), Some(e)) = (sel.start, sel.end) {
+            let lo = s.min(e).min(lines.len() - 1);
+            let hi = s.max(e).min(lines.len() - 1);
+            if lo == 0 && hi == lines.len() - 1 && sel.text.lines().count() >= lines.len().saturating_sub(1) {
+                lines.clear();
+            } else if lo == hi {
+                if let Some(pos) = lines[lo].find(sel.text.trim()) {
+                    let t = sel.text.trim();
+                    lines[lo].replace_range(pos..pos + t.len(), "");
+                } else {
+                    lines.remove(lo);
+                }
+            } else {
+                lines.drain(lo..=hi);
+            }
+        }
+        let new_body = lines.join("\n");
+        self.active_note_content.set(format!("{fm_raw}{new_body}"));
+        self.is_dirty.set(true);
+    }
+
+    /// Adjust editor font size within `12..=28` px.
+    pub fn adjust_font_size(&mut self, delta: i32) {
+        let cur = (self.editor_font_size)() as i32;
+        let next = (cur + delta).clamp(12, 28) as u32;
+        self.editor_font_size.set(next);
+        self.save_app_setting("editor_font_size", &next.to_string());
+        self.notify(format!("Font size: {next}px"));
+    }
+
+    /// Reset editor font size to default (`16px`).
+    pub fn reset_font_size(&mut self) {
+        self.editor_font_size.set(16);
+        self.save_app_setting("editor_font_size", "16");
+        self.notify("Font size reset to 16px");
+    }
+
+    /// Open (or re-focus) the in-note Find / Find & Replace bar, seeding with any selected text.
+    pub fn open_find_in_note(&mut self, with_replace: bool) {
+        if (self.active_note_path)().is_none() {
+            return;
+        }
+        self.find_in_note_open.set(true);
+        if with_replace {
+            self.find_replace_open.set(true);
+        }
+        let next_seq = (self.find_focus_seq)().wrapping_add(1);
+        self.find_focus_seq.set(next_seq);
+
+        let mut query_sig = self.find_in_note_query;
+        let mut idx_sig = self.find_in_note_index;
+        spawn(async move {
+            let mut eval = dioxus::document::eval(
+                r#"
+                let selected = '';
+                const el = document.activeElement;
+                if (el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && typeof el.selectionStart === 'number'))) {
+                    const start = el.selectionStart ?? 0;
+                    const end = el.selectionEnd ?? 0;
+                    if (end > start) {
+                        selected = el.value.slice(start, end);
+                    }
+                } else if (window.getSelection) {
+                    selected = window.getSelection().toString();
+                }
+                dioxus.send(selected.split('\n')[0].trim());
+                "#,
+            );
+            if let Ok(sel) = eval.recv::<String>().await {
+                if !sel.is_empty() && sel.len() <= 120 {
+                    idx_sig.set(0);
+                    query_sig.set(sel);
+                }
+            }
+        });
     }
 
     /// Reveal a file or folder in the OS file manager (Windows Explorer / Finder / xdg-open).
@@ -1451,6 +1783,8 @@ impl WorkspaceState {
                 self.active_doc_kind.set(doc.kind);
                 self.active_doc_editable.set(doc.editable);
                 self.editing_block_id.set(None);
+                self.note_undo_stack.write().clear();
+                self.note_redo_stack.write().clear();
                 self.is_dirty.set(false);
                 if doc.kind == DocumentKind::Canvas {
                     self.active_page.set(ActivePage::Canvas);
@@ -1669,6 +2003,89 @@ impl WorkspaceState {
         } else {
             None
         }
+    }
+
+    /// Resolve a WikiLink or Embed target to a `.md` note path and optional `#heading`.
+    pub fn resolve_note_link(&self, target: &str) -> Option<(PathBuf, Option<String>)> {
+        let (path_opt, _, fragment_opt) = self.resolve_wikilink_path(target, false);
+        let path = path_opt?;
+        let is_md = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("md"));
+        if is_md {
+            Some((path, fragment_opt))
+        } else {
+            None
+        }
+    }
+
+    /// List `.md` templates in the configured `Templates/` folder.
+    pub fn list_templates(&self) -> Vec<(String, PathBuf)> {
+        let Some(info) = (self.vault)() else {
+            return Vec::new();
+        };
+        let folder_name = (self.templates_folder)().trim().to_string();
+        let folder = if folder_name.is_empty() {
+            "Templates".to_string()
+        } else {
+            folder_name
+        };
+        let dir = info.root_path.join(&folder);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
+                if let Ok(rel) = p.strip_prefix(&info.root_path) {
+                    let name = p
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Template")
+                        .to_string();
+                    out.push((name, rel.to_path_buf()));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// Insert a template from `template_rel` into the active note, substituting `{{title}}` and `{{date}}`.
+    pub fn insert_template(&mut self, template_rel: &std::path::Path) {
+        if !(self.active_doc_editable)() {
+            self.notify("Active document is read-only");
+            return;
+        }
+        let Some(info) = (self.vault)() else {
+            return;
+        };
+        let Ok(raw) = std::fs::read_to_string(info.root_path.join(template_rel)) else {
+            self.notify("Could not read template file");
+            return;
+        };
+        let title = (self.active_note_path)()
+            .and_then(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "Untitled".to_string());
+        let (y, m, d) = current_utc_ymd();
+        let date = format!("{y:04}-{m:02}-{d:02}");
+        let expanded = raw.replace("{{title}}", &title).replace("{{date}}", &date);
+
+        self.push_note_undo();
+        let mut cur = (self.active_note_content)();
+        if !cur.is_empty() && !cur.ends_with('\n') {
+            cur.push('\n');
+        }
+        cur.push_str(&expanded);
+        self.active_note_content.set(cur);
+        self.is_dirty.set(true);
+        self.notify("Template inserted");
     }
 
     /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
@@ -2445,7 +2862,7 @@ impl WorkspaceState {
                 if let Some(p) = parent {
                     self.collapsed_folders.write().remove(&p);
                 }
-                self.left_sidebar_open.set(true);
+                self.left_sidebar_open.set(false);
                 self.left_panel.set(LeftPanel::Explorer);
                 self.pending_folder_rename.set(Some(rel_path));
                 self.refresh_tree();

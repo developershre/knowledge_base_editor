@@ -86,6 +86,17 @@ pub fn DesktopTitlebar() -> Element {
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {
+                                        onclick: move |_| state.undo_note(),
+                                        "Undo"
+                                        MenubarShortcut { "Ctrl+Z" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.redo_note(),
+                                        "Redo"
+                                        MenubarShortcut { "Ctrl+Y" }
+                                    }
+                                    MenubarSeparator {}
+                                    MenubarItem {
                                         onclick: move |_| state.perform_edit_action("cut"),
                                         "Cut"
                                         MenubarShortcut { "Ctrl+X" }
@@ -104,6 +115,17 @@ pub fn DesktopTitlebar() -> Element {
                                         onclick: move |_| state.perform_edit_action("select_all"),
                                         "Select All"
                                         MenubarShortcut { "Ctrl+A" }
+                                    }
+                                    MenubarSeparator {}
+                                    MenubarItem {
+                                        onclick: move |_| state.open_find_in_note(false),
+                                        "Find in Note..."
+                                        MenubarShortcut { "Ctrl+F" }
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| state.open_find_in_note(true),
+                                        "Replace..."
+                                        MenubarShortcut { "Ctrl+H" }
                                     }
                                     MenubarSeparator {}
                                     MenubarItem {

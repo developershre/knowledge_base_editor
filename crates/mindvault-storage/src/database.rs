@@ -39,7 +39,7 @@ impl Default for VaultAppConfig {
     fn default() -> Self {
         Self {
             default_view_mode: "Hybrid".to_string(),
-            editor_font_size: 15,
+            editor_font_size: 16,
             editor_line_width: 760,
             show_inline_hint: true,
             search_limit: 50,
@@ -82,7 +82,7 @@ pub struct VaultWorkspaceData {
 impl Default for VaultWorkspaceData {
     fn default() -> Self {
         Self {
-            left_open: true,
+            left_open: false,
             left_width: 260.0,
             right_open: false,
             right_width: 300.0,
@@ -139,6 +139,8 @@ struct IndexedNote {
     aliases: Vec<String>,
     #[serde(default)]
     outgoing_links: Vec<(String, Option<String>)>,
+    #[serde(default)]
+    updated_date: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -494,22 +496,60 @@ impl VaultDatabase {
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
-        let q_lower = trimmed.to_ascii_lowercase();
+        let parsed = parse_search_query(trimmed);
+        if parsed.is_empty() {
+            return Ok(Vec::new());
+        }
         let guard = self.inner.lock().expect("JSON store mutex poisoned");
         let mut hits = Vec::new();
 
         for n in guard.index.notes.values() {
-            let title_match = contains_ignore_case(&n.title, &q_lower);
-            let tag_match = n.tags.iter().any(|t| contains_ignore_case(t, &q_lower));
-            let alias_match = n
-                .aliases
-                .iter()
-                .any(|a| contains_ignore_case(a, &q_lower));
-            let body_pos = find_ignore_case(&n.searchable_text, &q_lower);
+            if let Some(ref folder) = parsed.path_filter {
+                let p_low = n.file_path.to_ascii_lowercase();
+                if !p_low.contains(folder) {
+                    continue;
+                }
+            }
+            if !parsed.tag_filters.is_empty() {
+                let has_all_tags = parsed.tag_filters.iter().all(|tf| {
+                    n.tags
+                        .iter()
+                        .any(|t| t.to_ascii_lowercase() == *tf || t.to_ascii_lowercase().starts_with(&format!("{tf}/")))
+                });
+                if !has_all_tags {
+                    continue;
+                }
+            }
+            if let Some(ref after) = parsed.after_date {
+                let day = n.updated_date.as_str();
+                if day < after.as_str() {
+                    continue;
+                }
+            }
+            if let Some(ref before) = parsed.before_date {
+                let day = n.updated_date.as_str();
+                if !day.is_empty() && day > before.as_str() {
+                    continue;
+                }
+            }
 
-            if title_match || tag_match || alias_match || body_pos.is_some() {
-                let snippet = if let Some(pos) = body_pos {
-                    extract_snippet(&n.searchable_text, pos, q_lower.len())
+            let mut first_body_pos: Option<(usize, usize)> = None;
+            let terms_match = parsed.terms.iter().all(|term| {
+                let title_m = contains_ignore_case(&n.title, term);
+                let tag_m = n.tags.iter().any(|t| contains_ignore_case(t, term));
+                let alias_m = n.aliases.iter().any(|a| contains_ignore_case(a, term));
+                let body_pos = find_ignore_case(&n.searchable_text, term);
+                if first_body_pos.is_none() {
+                    if let Some(p) = body_pos {
+                        first_body_pos = Some((p, term.len()));
+                    }
+                }
+                title_m || tag_m || alias_m || body_pos.is_some()
+            });
+
+            if terms_match {
+                let snippet = if let Some((pos, len)) = first_body_pos {
+                    extract_snippet(&n.searchable_text, pos, len)
                 } else {
                     n.title.clone()
                 };
@@ -947,6 +987,7 @@ fn build_indexed_note(
         tags: dedup_tags,
         aliases: extracted_aliases,
         outgoing_links: extracted_links,
+        updated_date: today_ymd(),
     }
 }
 
@@ -1032,6 +1073,110 @@ fn collect_docs(nodes: &[VaultNode], out: &mut Vec<(String, PathBuf, DocumentKin
             VaultNode::Folder { children, .. } => collect_docs(children, out),
         }
     }
+}
+
+#[derive(Default)]
+struct ParsedSearchQuery {
+    terms: Vec<String>,
+    tag_filters: Vec<String>,
+    path_filter: Option<String>,
+    after_date: Option<String>,
+    before_date: Option<String>,
+}
+
+impl ParsedSearchQuery {
+    fn is_empty(&self) -> bool {
+        self.terms.is_empty()
+            && self.tag_filters.is_empty()
+            && self.path_filter.is_none()
+            && self.after_date.is_none()
+            && self.before_date.is_none()
+    }
+}
+
+fn parse_search_query(raw: &str) -> ParsedSearchQuery {
+    let mut parsed = ParsedSearchQuery::default();
+    let mut tokens = Vec::new();
+    let mut chars = raw.trim().chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            chars.next();
+            let mut phrase = String::new();
+            for ch in chars.by_ref() {
+                if ch == '"' {
+                    break;
+                }
+                phrase.push(ch);
+            }
+            if !phrase.trim().is_empty() {
+                tokens.push((true, phrase));
+            }
+        } else {
+            let mut tok = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                tok.push(ch);
+                chars.next();
+            }
+            if !tok.is_empty() {
+                tokens.push((false, tok));
+            }
+        }
+    }
+
+    for (quoted, tok) in tokens {
+        if quoted {
+            parsed.terms.push(tok.to_ascii_lowercase());
+            continue;
+        }
+        let low = tok.to_ascii_lowercase();
+        if let Some(tag) = low.strip_prefix("tag:") {
+            let t = tag.trim_start_matches('#').trim();
+            if !t.is_empty() {
+                parsed.tag_filters.push(t.to_string());
+            }
+        } else if let Some(path) = low.strip_prefix("path:").or_else(|| low.strip_prefix("folder:")) {
+            let p = path.trim().replace('\\', "/");
+            if !p.is_empty() {
+                parsed.path_filter = Some(p);
+            }
+        } else if let Some(d) = low.strip_prefix("after:") {
+            if !d.trim().is_empty() {
+                parsed.after_date = Some(d.trim().to_string());
+            }
+        } else if let Some(d) = low.strip_prefix("before:") {
+            if !d.trim().is_empty() {
+                parsed.before_date = Some(d.trim().to_string());
+            }
+        } else {
+            parsed.terms.push(low);
+        }
+    }
+    parsed
+}
+
+fn today_ymd() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02}")
 }
 
 fn normalize_rel_path(path: &Path) -> String {
