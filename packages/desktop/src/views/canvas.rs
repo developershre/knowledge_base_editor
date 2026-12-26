@@ -721,6 +721,7 @@ pub fn CanvasView() -> Element {
     let mut last_shape_tool = use_signal(|| CanvasTool::Rect);
     let mut last_conn_tool = use_signal(|| CanvasTool::Arrow);
     let mut dev_mode = use_signal(|| false);
+    let mut show_note_picker = use_signal(|| false);
     let mut space_panning = use_signal(|| false);
     let mut selected_nodes = use_signal(Vec::<String>::new);
     let mut selected_edge = use_signal(|| Option::<String>::None);
@@ -2111,9 +2112,19 @@ pub fn CanvasView() -> Element {
                                         },
                                         ondoubleclick: move |e: MouseEvent| {
                                             e.stop_propagation();
-                                            if !is_locked && !matches!(node.kind, CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. }) {
-                                                editing_text.set(title_text.clone());
-                                                editing_node.set(Some(node_id_dbl.clone()));
+                                            match &node.kind {
+                                                CanvasNodeKind::File { file } => {
+                                                    state.open_wikilink(file);
+                                                }
+                                                CanvasNodeKind::Schema { .. } => {
+                                                    state.open_db_builder_tab();
+                                                }
+                                                _ => {
+                                                    if !is_locked && !matches!(node.kind, CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. }) {
+                                                        editing_text.set(title_text.clone());
+                                                        editing_node.set(Some(node_id_dbl.clone()));
+                                                    }
+                                                }
                                             }
                                         },
 
@@ -2336,6 +2347,133 @@ pub fn CanvasView() -> Element {
                                                     }
                                                 }
                                             },
+                                            CanvasNodeKind::File { file } => {
+                                                let file_label = std::path::Path::new(file)
+                                                    .file_stem()
+                                                    .and_then(|s| s.to_str())
+                                                    .unwrap_or(file.as_str())
+                                                    .to_string();
+                                                let preview_lines: Vec<String> = (state.vault)()
+                                                    .and_then(|v| std::fs::read_to_string(v.root_path.join(file)).ok())
+                                                    .map(|raw| {
+                                                        raw.lines()
+                                                            .filter(|l| !l.trim().is_empty() && !l.trim().starts_with("---"))
+                                                            .take(4)
+                                                            .map(|l| l.chars().take(36).collect::<String>())
+                                                            .collect()
+                                                    })
+                                                    .unwrap_or_else(|| vec!["Double-click to open note".to_string()]);
+                                                rsx! {
+                                                    g {
+                                                        rect {
+                                                            x: "{x}",
+                                                            y: "{y}",
+                                                            width: "{w}",
+                                                            height: "{h}",
+                                                            rx: "10",
+                                                            ry: "10",
+                                                            fill: "{fill_col}",
+                                                            stroke: "{stroke_col}",
+                                                            stroke_width: "{stroke_w}",
+                                                        }
+                                                        rect {
+                                                            x: "{x}",
+                                                            y: "{y}",
+                                                            width: "{w}",
+                                                            height: "28",
+                                                            rx: "10",
+                                                            ry: "10",
+                                                            fill: "rgba(59,130,246,0.14)",
+                                                            pointer_events: "none",
+                                                        }
+                                                        text {
+                                                            x: "{x + 12.0}",
+                                                            y: "{y + 18.0}",
+                                                            font_size: "11",
+                                                            font_weight: "600",
+                                                            fill: "{text_col}",
+                                                            pointer_events: "none",
+                                                            "NOTE · {file_label}"
+                                                        }
+                                                        for (pi, pl) in preview_lines.iter().enumerate() {
+                                                            text {
+                                                                x: "{x + 12.0}",
+                                                                y: "{y + 48.0 + (pi as f64) * 18.0}",
+                                                                font_size: "11",
+                                                                fill: "{text_col}",
+                                                                opacity: "0.78",
+                                                                pointer_events: "none",
+                                                                "{pl}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            CanvasNodeKind::Schema { title, engine, code } => {
+                                                let mut parsed_doc = mindvault_core::db_builder::DbSchemaDocument {
+                                                    name: title.clone(),
+                                                    engine: match engine.as_str() {
+                                                        "sql" => mindvault_core::db_builder::DbEngine::Sql,
+                                                        "mongodb" => mindvault_core::db_builder::DbEngine::MongoDb,
+                                                        _ => mindvault_core::db_builder::DbEngine::Postgres,
+                                                    },
+                                                    tables: Vec::new(),
+                                                };
+                                                let parsed = parsed_doc.parse_from_code(code).document;
+                                                let summary_lines: Vec<String> = parsed
+                                                    .tables
+                                                    .iter()
+                                                    .take(5)
+                                                    .map(|t| format!("{} ({} cols)", t.name, t.columns.len()))
+                                                    .collect();
+                                                rsx! {
+                                                    g {
+                                                        rect {
+                                                            x: "{x}",
+                                                            y: "{y}",
+                                                            width: "{w}",
+                                                            height: "{h}",
+                                                            rx: "10",
+                                                            ry: "10",
+                                                            fill: "{fill_col}",
+                                                            stroke: "{stroke_col}",
+                                                            stroke_width: "{stroke_w}",
+                                                        }
+                                                        rect {
+                                                            x: "{x}",
+                                                            y: "{y}",
+                                                            width: "{w}",
+                                                            height: "28",
+                                                            rx: "10",
+                                                            ry: "10",
+                                                            fill: "rgba(14,165,233,0.16)",
+                                                            pointer_events: "none",
+                                                        }
+                                                        text {
+                                                            x: "{x + 12.0}",
+                                                            y: "{y + 18.0}",
+                                                            font_size: "11",
+                                                            font_weight: "600",
+                                                            font_family: "monospace",
+                                                            fill: "{text_col}",
+                                                            pointer_events: "none",
+                                                            "ERD · {title}"
+                                                        }
+                                                        for (si, sl) in summary_lines.iter().enumerate() {
+                                                            text {
+                                                                x: "{x + 12.0}",
+                                                                y: "{y + 48.0 + (si as f64) * 18.0}",
+                                                                font_size: "11",
+                                                                font_family: "monospace",
+                                                                fill: "{text_col}",
+                                                                opacity: "0.82",
+                                                                pointer_events: "none",
+                                                                "• {sl}"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
                                             _ => rsx! {
                                                 rect {
                                                     x: "{x}",
@@ -2358,6 +2496,8 @@ pub fn CanvasView() -> Element {
                                                 CanvasNodeKind::Frame { .. }
                                                     | CanvasNodeKind::Section { .. }
                                                     | CanvasNodeKind::Code { .. }
+                                                    | CanvasNodeKind::File { .. }
+                                                    | CanvasNodeKind::Schema { .. }
                                             )
                                         {
                                             if is_shape {
@@ -4128,6 +4268,113 @@ pub fn CanvasView() -> Element {
                                         },
                                         onclick: move |_| select_tool(CanvasTool::Code),
                                         ToolIcon { tool: CanvasTool::Code }
+                                    }
+
+                                    Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }
+
+                                    // Link Vault Note onto Canvas
+                                    div { class: "relative",
+                                        Button {
+                                            variant: if show_note_picker() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                            size: ButtonSize::Sm,
+                                            title: "Add Note to Canvas",
+                                            class: "h-9 px-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground",
+                                            onclick: move |_| show_note_picker.set(!show_note_picker()),
+                                            "+ Note"
+                                        }
+                                        if show_note_picker() {
+                                            {
+                                                let mut note_files: Vec<String> = Vec::new();
+                                                fn collect_md(nodes: &[mindvault_core::VaultNode], out: &mut Vec<String>) {
+                                                    for n in nodes {
+                                                        if out.len() >= 16 { return; }
+                                                        match n {
+                                                            mindvault_core::VaultNode::Note { relative_path, kind: mindvault_core::DocumentKind::Markdown, .. } => {
+                                                                out.push(relative_path.to_string_lossy().replace('\\', "/"));
+                                                            }
+                                                            mindvault_core::VaultNode::Folder { children, .. } => collect_md(children, out),
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                }
+                                                collect_md(&(state.vault_tree)(), &mut note_files);
+                                                rsx! {
+                                                    div {
+                                                        class: "absolute bottom-12 left-0 w-60 max-h-64 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 shadow-xl z-50",
+                                                        onmousedown: move |e| e.stop_propagation(),
+                                                        div { class: "px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                            "Link Vault Note"
+                                                        }
+                                                        if note_files.is_empty() {
+                                                            div { class: "px-2 py-2 text-xs text-muted-foreground", "No notes in vault" }
+                                                        } else {
+                                                            for nf in note_files {
+                                                                {
+                                                                    let nf_click = nf.clone();
+                                                                    rsx! {
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            class: "w-full text-left px-2 py-1.5 rounded-lg text-xs font-mono truncate hover:bg-accent text-foreground cursor-pointer",
+                                                                            onclick: move |_| {
+                                                                                push_history();
+                                                                                let idx_n = doc.read().nodes.len() as f64;
+                                                                                let mut nd = CanvasNode::new(
+                                                                                    format!("node_{}", doc.read().nodes.len() + 1),
+                                                                                    CanvasNodeKind::File { file: nf_click.clone() },
+                                                                                    140.0 + (idx_n % 4.0) * 40.0,
+                                                                                    140.0 + (idx_n % 4.0) * 40.0,
+                                                                                    260.0,
+                                                                                    150.0,
+                                                                                );
+                                                                                nd.color = mindvault_core::canvas::CanvasColor::Indigo;
+                                                                                doc.write().nodes.push(nd);
+                                                                                sync_to_state();
+                                                                                show_note_picker.set(false);
+                                                                            },
+                                                                            "{nf}"
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Add DB Builder Schema onto Canvas
+                                    Button {
+                                        variant: ButtonVariant::Ghost,
+                                        size: ButtonSize::Sm,
+                                        title: "Add Database Builder Schema to Canvas",
+                                        class: "h-9 px-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground",
+                                        onclick: move |_| {
+                                            push_history();
+                                            let s = (state.db_schema)();
+                                            let engine_str = match s.engine {
+                                                mindvault_core::db_builder::DbEngine::Sql => "sql",
+                                                mindvault_core::db_builder::DbEngine::Postgres => "postgres",
+                                                mindvault_core::db_builder::DbEngine::MongoDb => "mongodb",
+                                            }.to_string();
+                                            let idx_n = doc.read().nodes.len() as f64;
+                                            let mut nd = CanvasNode::new(
+                                                format!("node_{}", doc.read().nodes.len() + 1),
+                                                CanvasNodeKind::Schema {
+                                                    title: s.name.clone(),
+                                                    engine: engine_str,
+                                                    code: s.generate_code(),
+                                                },
+                                                180.0 + (idx_n % 4.0) * 40.0,
+                                                160.0 + (idx_n % 4.0) * 40.0,
+                                                280.0,
+                                                170.0,
+                                            );
+                                            nd.color = mindvault_core::canvas::CanvasColor::Indigo;
+                                            doc.write().nodes.push(nd);
+                                            sync_to_state();
+                                        },
+                                        "+ DB Schema"
                                     }
 
                                     Separator { orientation: SeparatorOrientation::Vertical, class: "h-5 mx-1" }

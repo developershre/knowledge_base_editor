@@ -218,10 +218,21 @@ pub enum CanvasNodeKind {
     },
     Image { src: String },
     File { file: String },
+    Schema {
+        title: String,
+        #[serde(default = "default_schema_engine")]
+        engine: String,
+        #[serde(default)]
+        code: String,
+    },
 }
 
 fn default_code_lang() -> String {
     "rust".to_string()
+}
+
+fn default_schema_engine() -> String {
+    "postgres".to_string()
 }
 
 const fn default_border_width() -> f64 {
@@ -417,6 +428,7 @@ impl CanvasNode {
             CanvasNodeKind::Shape { label, .. } => label,
             CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. } => "",
             CanvasNodeKind::File { file } => file,
+            CanvasNodeKind::Schema { title, .. } => title,
         }
     }
 
@@ -428,6 +440,7 @@ impl CanvasNode {
             CanvasNodeKind::Shape { label, .. } => *label = value,
             CanvasNodeKind::Path { .. } | CanvasNodeKind::Image { .. } => {}
             CanvasNodeKind::File { file } => *file = value,
+            CanvasNodeKind::Schema { title, .. } => *title = value,
         }
     }
 

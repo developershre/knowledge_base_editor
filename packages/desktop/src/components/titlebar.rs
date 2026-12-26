@@ -5,8 +5,8 @@ use ui::components::ui::menubar::{
     MenubarTrigger,
 };
 use ui::icons::{
-    CloseIcon, FolderIcon, LinkIcon, LinkOutIcon, MaximizeIcon, MinimizeIcon, PanelLeftIcon,
-    PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, TagIcon,
+    CloseIcon, CodeIcon, FolderIcon, LinkIcon, LinkOutIcon, MaximizeIcon, MinimizeIcon,
+    PanelLeftIcon, PanelRightIcon, PlusIcon, RestoreIcon, SearchIcon, SparklesIcon, TagIcon,
 };
 
 use crate::state::{ActivePage, LeftPanel, RightPanel, WorkspaceState};
@@ -63,6 +63,12 @@ pub fn DesktopTitlebar() -> Element {
                                             state.create_untitled_canvas();
                                         },
                                         "New Canvas"
+                                    }
+                                    MenubarItem {
+                                        onclick: move |_| {
+                                            state.create_untitled_db_schema();
+                                        },
+                                        "New Database Schema"
                                     }
                                     MenubarItem {
                                         onclick: move |_| state.active_page.set(ActivePage::Canvas),
@@ -128,6 +134,11 @@ pub fn DesktopTitlebar() -> Element {
                                         MenubarShortcut { "Ctrl+H" }
                                     }
                                     MenubarSeparator {}
+                                    MenubarItem {
+                                        onclick: move |_| state.open_db_builder_tab(),
+                                        "Database Builder..."
+                                        MenubarShortcut { "Ctrl+Shift+D" }
+                                    }
                                     MenubarItem {
                                         onclick: move |_| open_settings_window(&state, &win_menu),
                                         "Settings..."
@@ -212,8 +223,9 @@ pub fn DesktopTitlebar() -> Element {
                 div { class: "flex items-end gap-0.5 max-w-[72%] h-full pt-1.5",
                     for (idx, tab) in tabs.iter().enumerate() {
                         {
-                            let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas | ActivePage::Assistant);
+                            let is_active = idx == active_idx && matches!(page, ActivePage::Workspace | ActivePage::Canvas | ActivePage::Assistant | ActivePage::DbBuilder);
                             let is_assistant_tab = matches!(tab, crate::state::TabItem::Assistant);
+                            let is_db_tab = matches!(tab, crate::state::TabItem::DbBuilder);
                             let label = tab.label().to_string();
                             rsx! {
                                 div {
@@ -259,6 +271,8 @@ pub fn DesktopTitlebar() -> Element {
                                     span { class: "flex items-center gap-1.5 truncate",
                                         if is_assistant_tab {
                                             SparklesIcon { size: 13, class: "text-primary shrink-0" }
+                                        } else if is_db_tab {
+                                            CodeIcon { size: 13, class: "text-primary shrink-0" }
                                         }
                                         span { class: "truncate", "{label}" }
                                     }
@@ -303,6 +317,24 @@ pub fn DesktopTitlebar() -> Element {
             // Right: Graph, Theme, Right Sidebar Toggle, and Windows Caption Buttons
             div { class: "flex items-center h-full shrink-0",
                 div { class: "flex items-center gap-0.5 px-1.5",
+                    button {
+                        r#type: "button",
+                        title: "Database Builder (Ctrl+Shift+D)",
+                        class: if page == ActivePage::DbBuilder {
+                            "h-8 w-8 rounded inline-flex items-center justify-center bg-accent text-primary"
+                        } else {
+                            "h-8 w-8 rounded inline-flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+                        },
+                        onclick: move |_| {
+                            if page == ActivePage::DbBuilder {
+                                state.active_page.set(ActivePage::Workspace);
+                            } else {
+                                state.open_db_builder_tab();
+                            }
+                        },
+                        CodeIcon { size: 16 }
+                    }
+
                     button {
                         r#type: "button",
                         title: "AI Assistant (Ctrl+Shift+A)",

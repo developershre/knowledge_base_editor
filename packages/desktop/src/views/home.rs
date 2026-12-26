@@ -11,14 +11,14 @@ use ui::components::ui::kbd::Kbd;
 use ui::icons::{
     ArrowDiagonalIcon, ArrowLeftIcon, ArrowRightIcon, BookOpenIcon, ChevronDownIcon,
     ChevronRightIcon, CloseIcon, CodeIcon, ColumnsIcon, CopyIcon, FilePlusIcon, FolderOpenIcon,
-    LinkIcon, MoreVerticalIcon, NetworkIcon, PencilIcon, PlusIcon, SearchIcon, StarIcon,
-    TrashIcon,
+    LinkIcon, MoreVerticalIcon, NetworkIcon, PencilIcon, PlusIcon, SearchIcon, SettingsIcon,
+    SparklesIcon, StarIcon, TrashIcon,
 };
 
 use crate::components::{DocumentView, LeftSidebar, RightSidebar};
 use crate::i18n::strings;
 use crate::state::{ActivePage, EditorMode, LeftPanel, RightPanel, WorkspaceState};
-use crate::views::{open_settings_window, AssistantView, CanvasView, GraphView};
+use crate::views::{open_settings_window, AssistantView, CanvasView, DbBuilderView, GraphView};
 
 /// Primary Obsidian-inspired MindVault workspace view.
 #[component]
@@ -65,6 +65,7 @@ pub fn Home() -> Element {
                     ActivePage::Graph => rsx! { GraphView {} },
                     ActivePage::Canvas => rsx! { CanvasView {} },
                     ActivePage::Assistant => rsx! { AssistantView {} },
+                    ActivePage::DbBuilder => rsx! { DbBuilderView {} },
                     ActivePage::Workspace => rsx! {
                         div { class: "flex-1 flex min-w-0 min-h-0 overflow-hidden",
                             div { class: "flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden",
@@ -92,27 +93,35 @@ pub fn Home() -> Element {
                                     }
                                 }
                                 if active_note.is_some() {
-                                    Input {
-                                        size: InputSize::Sm,
-                                        variant: InputVariant::Ghost,
-                                        title: "Edit title to rename file",
-                                        class: "min-w-28 max-w-64 h-7 px-2 text-xs font-medium text-foreground/90 truncate",
-                                        value: title_draft(),
-                                        on_value_change: move |val: String| {
-                                            title_draft.set(val.clone());
-                                            state.rename_active_document(val, false);
-                                            tracked_title_path.set((state.active_note_path)());
-                                        },
-                                        onkeydown: move |e: KeyboardEvent| {
-                                            if e.key() == Key::Enter {
-                                                state.rename_active_document(title_draft(), true);
+                                    div { class: "flex items-center gap-1.5 min-w-0",
+                                        Input {
+                                            size: InputSize::Sm,
+                                            variant: InputVariant::Ghost,
+                                            title: "Edit title to rename file",
+                                            class: "min-w-28 max-w-64 h-7 px-2 text-xs font-medium text-foreground/90 truncate",
+                                            value: title_draft(),
+                                            on_value_change: move |val: String| {
+                                                title_draft.set(val.clone());
+                                                state.rename_active_document(val, false);
                                                 tracked_title_path.set((state.active_note_path)());
+                                            },
+                                            onkeydown: move |e: KeyboardEvent| {
+                                                if e.key() == Key::Enter {
+                                                    state.rename_active_document(title_draft(), true);
+                                                    tracked_title_path.set((state.active_note_path)());
+                                                }
+                                            },
+                                            onblur: move |_| {
+                                                state.rename_active_document(title_draft(), true);
+                                                tracked_title_path.set(None);
+                                            },
+                                        }
+                                        if (state.is_dirty)() {
+                                            span {
+                                                title: "Unsaved changes",
+                                                class: "h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0",
                                             }
-                                        },
-                                        onblur: move |_| {
-                                            state.rename_active_document(title_draft(), true);
-                                            tracked_title_path.set(None);
-                                        },
+                                        }
                                     }
                                 } else {
                                     span { class: "text-foreground/90 font-medium truncate", "{tr.new_tab}" }
@@ -157,6 +166,50 @@ pub fn Home() -> Element {
                                                 state.editor_mode.set(EditorMode::Source);
                                             },
                                             CodeIcon { size: 15 }
+                                        }
+                                    }
+                                    if editable && doc_kind == DocumentKind::Markdown {
+                                        {
+                                            let note_rel_canvas = rel_path_for_menu.to_string_lossy().replace('\\', "/");
+                                            rsx! {
+                                                div { class: "h-4 w-px bg-border/70 mx-0.5" }
+                                                Button {
+                                                    variant: ButtonVariant::Ghost,
+                                                    size: ButtonSize::Sm,
+                                                    class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                                                    title: "Embed active DB Schema into this note (![[Schema]])",
+                                                    onclick: move |_| {
+                                                        state.push_note_undo();
+                                                        let mut cur = (state.active_note_content)();
+                                                        if !cur.is_empty() && !cur.ends_with('\n') {
+                                                            cur.push('\n');
+                                                        }
+                                                        cur.push_str("\n![[Schema]]\n");
+                                                        state.active_note_content.set(cur);
+                                                        state.is_dirty.set(true);
+                                                        state.notify("Embedded ![[Schema]] in note");
+                                                    },
+                                                    LinkIcon { size: 12 }
+                                                    "Schema"
+                                                }
+                                                Button {
+                                                    variant: ButtonVariant::Ghost,
+                                                    size: ButtonSize::Sm,
+                                                    class: "h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground gap-1",
+                                                    title: "Add this note to Canvas",
+                                                    onclick: move |_| {
+                                                        state.add_node_to_active_canvas(
+                                                            mindvault_core::canvas::CanvasNodeKind::File {
+                                                                file: note_rel_canvas.clone(),
+                                                            },
+                                                            260.0,
+                                                            150.0,
+                                                        );
+                                                    },
+                                                    NetworkIcon { size: 12 }
+                                                    "Canvas"
+                                                }
+                                            }
                                         }
                                     }
                                     Button {
@@ -665,6 +718,8 @@ pub fn Home() -> Element {
                                     div { class: "w-1/2 h-full flex flex-col min-h-0 border-r border-border",
                                         if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
                                             CanvasView {}
+                                        } else if doc_kind == DocumentKind::Database && mode != EditorMode::Source {
+                                            DbBuilderView {}
                                         } else {
                                             DocumentView {}
                                         }
@@ -673,67 +728,181 @@ pub fn Home() -> Element {
                                 }
                             } else if doc_kind == DocumentKind::Canvas && mode != EditorMode::Source {
                                 CanvasView {}
+                            } else if doc_kind == DocumentKind::Database && mode != EditorMode::Source {
+                                DbBuilderView {}
                             } else {
                                 DocumentView {}
                             }
                         } else {
-                            // Minimal New Tab screen
-                            div { class: "flex-1 flex items-center justify-center p-6 min-h-0 overflow-hidden",
-                                div { class: "w-full max-w-xs space-y-5",
-                                    div { class: "flex flex-col items-center text-center gap-1.5",
-                                        img { src: crate::APP_LOGO, alt: "Orynthia", class: "size-12 rounded-sm" }
-                                        div { class: "flex items-center gap-2",
-                                            h1 { class: "text-base font-semibold tracking-tight text-foreground",
-                                                "Orynthia"
+                            // Modern New Tab workspace launcher
+                            {
+                                let recent_list: Vec<(String, std::path::PathBuf, String)> = (state.recent_notes)()
+                                    .into_iter()
+                                    .take(5)
+                                    .map(|r| {
+                                        let disp = r.file_path.to_string_lossy().replace('\\', "/");
+                                        (r.title, r.file_path, disp)
+                                    })
+                                    .collect();
+                                let win_nt = window.clone();
+                                rsx! {
+                                    div { class: "flex-1 flex items-center justify-center p-8 min-h-0 overflow-y-auto",
+                                        div { class: "w-full max-w-2xl space-y-6",
+                                            // Header
+                                            div { class: "flex items-center justify-between gap-4 border-b border-border/60 pb-4",
+                                                div { class: "flex items-center gap-3",
+                                                    img { src: crate::APP_LOGO, alt: "Orynthia", class: "size-10 rounded-lg" }
+                                                    div {
+                                                        h1 { class: "text-base font-semibold tracking-tight text-foreground",
+                                                            "Orynthia Workspace"
+                                                        }
+                                                        p { class: "text-xs text-muted-foreground",
+                                                            if let Some(ref v) = vault {
+                                                                "Vault: {v.name}"
+                                                            } else {
+                                                                "Local-first Markdown, Canvas, ERD & AI workspace"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Button {
+                                                    variant: ButtonVariant::Outline,
+                                                    size: ButtonSize::Sm,
+                                                    class: "h-8 text-xs gap-1.5",
+                                                    onclick: move |_| state.open_vault_dialog(),
+                                                    FolderOpenIcon { size: 13 }
+                                                    if vault.is_some() { "Switch Vault" } else { "Open Vault" }
+                                                }
                                             }
-                                        }
-                                    }
 
-                                    div { class: "space-y-1",
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
-                                            onclick: move |_| {
-                                                state.create_untitled_note();
-                                            },
-                                            span { class: "flex items-center gap-2.5",
-                                                FilePlusIcon { size: 16, class: "text-primary" }
-                                                "New note"
+                                            // Primary Create & Build Grid
+                                            div { class: "space-y-2",
+                                                p { class: "text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                    "Create & Build"
+                                                }
+                                                div { class: "grid grid-cols-1 sm:grid-cols-2 gap-2.5",
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
+                                                        onclick: move |_| { state.create_untitled_note(); },
+                                                        div { class: "flex items-start gap-3 min-w-0",
+                                                            div { class: "h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0",
+                                                                FilePlusIcon { size: 16 }
+                                                            }
+                                                            div { class: "min-w-0",
+                                                                div { class: "text-xs font-semibold text-foreground", "New Note" }
+                                                                div { class: "text-[11px] text-muted-foreground mt-0.5", "Markdown document with WikiLinks & math" }
+                                                            }
+                                                        }
+                                                        Kbd { class: "text-[10px] shrink-0", "Ctrl+N" }
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
+                                                        onclick: move |_| { state.create_untitled_canvas(); },
+                                                        div { class: "flex items-start gap-3 min-w-0",
+                                                            div { class: "h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0",
+                                                                NetworkIcon { size: 16 }
+                                                            }
+                                                            div { class: "min-w-0",
+                                                                div { class: "text-xs font-semibold text-foreground", "New Canvas" }
+                                                                div { class: "text-[11px] text-muted-foreground mt-0.5", "Infinite spatial board, frames & nodes" }
+                                                            }
+                                                        }
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
+                                                        onclick: move |_| {
+                                                            if (state.vault)().is_some() {
+                                                                state.create_untitled_db_schema();
+                                                            } else {
+                                                                state.open_db_builder_tab();
+                                                            }
+                                                        },
+                                                        div { class: "flex items-start gap-3 min-w-0",
+                                                            div { class: "h-8 w-8 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center shrink-0",
+                                                                CodeIcon { size: 16 }
+                                                            }
+                                                            div { class: "min-w-0",
+                                                                div { class: "text-xs font-semibold text-foreground", "New Database" }
+                                                                div { class: "text-[11px] text-muted-foreground mt-0.5", "Visual ERD page for SQL, PostgreSQL & Mongoose" }
+                                                            }
+                                                        }
+                                                        Kbd { class: "text-[10px] shrink-0", "Ctrl+Shift+D" }
+                                                    }
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "group rounded-xl border border-border bg-card/60 hover:bg-accent/50 hover:border-primary/40 p-3.5 text-left transition-all cursor-pointer flex items-start justify-between gap-3",
+                                                        onclick: move |_| state.open_assistant_tab(),
+                                                        div { class: "flex items-start gap-3 min-w-0",
+                                                            div { class: "h-8 w-8 rounded-lg bg-violet-500/10 text-violet-400 flex items-center justify-center shrink-0",
+                                                                SparklesIcon { size: 16 }
+                                                            }
+                                                            div { class: "min-w-0",
+                                                                div { class: "text-xs font-semibold text-foreground", "AI Assistant" }
+                                                                div { class: "text-[11px] text-muted-foreground mt-0.5", "Ask questions & draft with your vault context" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
-                                            Kbd { class: "text-[10px]", "Ctrl + N" }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
-                                            onclick: move |_| {
-                                                state.create_untitled_canvas();
-                                            },
-                                            span { class: "flex items-center gap-2.5",
-                                                NetworkIcon { size: 16, class: "text-primary" }
-                                                "New canvas"
+
+                                            // Quick Actions Row
+                                            div { class: "flex flex-wrap items-center gap-2",
+                                                button {
+                                                    r#type: "button",
+                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
+                                                    onclick: move |_| {
+                                                        state.left_sidebar_open.set(true);
+                                                        state.left_panel.set(LeftPanel::Search);
+                                                    },
+                                                    SearchIcon { size: 13, class: "text-muted-foreground" }
+                                                    "Search Vault"
+                                                    Kbd { class: "text-[10px] ml-1", "Ctrl+O" }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
+                                                    onclick: move |_| state.active_page.set(ActivePage::Graph),
+                                                    NetworkIcon { size: 13, class: "text-muted-foreground" }
+                                                    "Knowledge Graph"
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "inline-flex items-center gap-2 rounded-lg border border-border bg-muted/20 hover:bg-accent/60 px-3 py-1.5 text-xs text-foreground cursor-pointer transition-colors",
+                                                    onclick: move |_| open_settings_window(&state, &win_nt),
+                                                    SettingsIcon { size: 13, class: "text-muted-foreground" }
+                                                    "Settings"
+                                                    Kbd { class: "text-[10px] ml-1", "Ctrl+," }
+                                                }
                                             }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
-                                            onclick: move |_| state.open_vault_dialog(),
-                                            span { class: "flex items-center gap-2.5",
-                                                FolderOpenIcon { size: 16, class: "text-muted-foreground" }
-                                                "Open vault"
+
+                                            // Recent Notes
+                                            if !recent_list.is_empty() {
+                                                div { class: "space-y-2",
+                                                    p { class: "text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
+                                                        "Recent Notes"
+                                                    }
+                                                    div { class: "rounded-xl border border-border/70 bg-card/30 divide-y divide-border/50",
+                                                        for (title, rel_pb, rel) in recent_list {
+                                                            {
+                                                                let rel_click = rel_pb.clone();
+                                                                rsx! {
+                                                                    button {
+                                                                        r#type: "button",
+                                                                        key: "nt-recent-{rel}",
+                                                                        class: "w-full px-3.5 py-2 flex items-center justify-between text-xs text-foreground hover:bg-accent/50 transition-colors cursor-pointer text-left",
+                                                                        onclick: move |_| state.open_note(rel_click.clone()),
+                                                                        span { class: "truncate font-medium", "{title}" }
+                                                                        span { class: "text-[10px] font-mono text-muted-foreground shrink-0 ml-2", "{rel}" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
-                                        }
-                                        button {
-                                            r#type: "button",
-                                            class: "w-full rounded-md px-3 py-2.5 flex items-center justify-between text-xs text-foreground hover:bg-accent/60 transition-colors",
-                                            onclick: move |_| {
-                                                state.left_sidebar_open.set(true);
-                                                state.left_panel.set(LeftPanel::Search);
-                                            },
-                                            span { class: "flex items-center gap-2.5",
-                                                SearchIcon { size: 16, class: "text-muted-foreground" }
-                                                "Search vault"
-                                            }
-                                            Kbd { class: "text-[10px]", "Ctrl + O" }
                                         }
                                     }
                                 }
@@ -762,6 +931,17 @@ pub fn Home() -> Element {
                             state.create_untitled_canvas();
                         },
                         "New Canvas"
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| {
+                            state.create_untitled_db_schema();
+                        },
+                        "New Database Schema"
+                    }
+                    ContextMenuItem {
+                        onclick: move |_| state.open_db_builder_tab(),
+                        "Database Builder"
+                        ContextMenuShortcut { "Ctrl+Shift+D" }
                     }
                     ContextMenuItem {
                         onclick: move |_| state.new_tab(),

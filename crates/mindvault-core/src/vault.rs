@@ -341,7 +341,8 @@ impl VaultManager {
             | DocumentKind::Csv
             | DocumentKind::Code
             | DocumentKind::Text
-            | DocumentKind::Canvas => {
+            | DocumentKind::Canvas
+            | DocumentKind::Database => {
                 let bytes = fs::read(&full_path)?;
                 let text = match String::from_utf8(bytes) {
                     Ok(s) => s,

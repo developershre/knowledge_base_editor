@@ -14,6 +14,7 @@ pub enum DocumentKind {
     Text,
     Pdf,
     Canvas,
+    Database,
     Image,
     Audio,
     Video,
@@ -36,6 +37,7 @@ impl DocumentKind {
             "txt" | "log" | "conf" | "cfg" => Some(Self::Text),
             "pdf" => Some(Self::Pdf),
             "canvas" => Some(Self::Canvas),
+            "dbschema" | "erd" => Some(Self::Database),
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" => Some(Self::Image),
             "mp3" | "wav" | "ogg" | "flac" | "m4a" | "aac" | "opus" => Some(Self::Audio),
             "mp4" | "webm" | "mov" | "mkv" | "avi" => Some(Self::Video),
@@ -54,6 +56,7 @@ impl DocumentKind {
             Self::Text => "TXT",
             Self::Pdf => "PDF",
             Self::Canvas => "CANVAS",
+            Self::Database => "DB",
             Self::Image => "IMG",
             Self::Audio => "AUDIO",
             Self::Video => "VIDEO",
@@ -577,7 +580,7 @@ pub fn parse_document_blocks(kind: DocumentKind, content: &str) -> Vec<DocumentB
         DocumentKind::Json => parse_json_blocks(content),
         DocumentKind::Csv => parse_csv_blocks(content),
         DocumentKind::Code => parse_code_blocks(content),
-        DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas => {
+        DocumentKind::Text | DocumentKind::Pdf | DocumentKind::Canvas | DocumentKind::Database => {
             parse_plaintext_blocks(content)
         }
         DocumentKind::Image | DocumentKind::Audio | DocumentKind::Video => Vec::new(),

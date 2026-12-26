@@ -113,6 +113,7 @@ cargo check --workspace
 | `Ctrl + O` | Quick switcher |
 | `Ctrl + P` | Command palette |
 | `Ctrl + G` | Toggle Knowledge Graph |
+| `Ctrl + Shift + D` | Open Database Builder (ERD Studio) |
 | `Ctrl + Shift + A` | Toggle AI Assistant tab |
 | `Ctrl + W` | Close current tab |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Next / Previous tab |
@@ -145,6 +146,12 @@ knowledge_base_editor/
 - **Markdown & Graph**: `pulldown-cmark`, `petgraph`
 - **PDF Editing**: `lopdf`
 - **Async & Filesystem**: `tokio`, `walkdir`, `serde`
+
+---
+
+## Documentation
+
+See the full **[User Guide](docs/user-guide.md)** for step-by-step instructions on writing Markdown, mathematical functions (`$...$` / `$$...$$`), Mermaid diagrams, WikiLinks, Canvas embeds, Database Builder (SQL / PostgreSQL / Mongoose), PDF annotations, and the AI Assistant.
 
 ---
 

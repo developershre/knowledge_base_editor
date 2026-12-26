@@ -1,5 +1,6 @@
 pub mod assistant;
 pub mod canvas;
+pub mod db_builder;
 pub mod document;
 pub mod error;
 #[cfg(not(target_arch = "wasm32"))]

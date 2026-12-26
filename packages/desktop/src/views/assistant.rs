@@ -1,6 +1,7 @@
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 use mindvault_core::AssistantScope;
+use ui::components::ui::badge::{Badge, BadgeVariant};
 use ui::components::ui::button::{Button, ButtonSize, ButtonVariant};
 use ui::components::ui::separator::Separator;
 use ui::icons::{
@@ -52,8 +53,15 @@ pub fn AssistantView() -> Element {
                         }
                     }
                     if vault.is_some() {
-                        span { class: "text-[11px] text-muted-foreground",
-                            "{stats.notes_count}"
+                        Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0 font-normal",
+                            "{stats.notes_count} notes"
+                        }
+                    }
+                    Badge { variant: BadgeVariant::Outline, class: "text-[10px] px-1.5 py-0 font-normal text-muted-foreground",
+                        match scope {
+                            AssistantScope::EntireVault => "Scope: Vault",
+                            AssistantScope::ActiveNote => "Scope: Note",
+                            AssistantScope::ActiveFolder => "Scope: Folder",
                         }
                     }
                 }

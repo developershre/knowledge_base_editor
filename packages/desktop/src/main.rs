@@ -659,6 +659,10 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                         e.prevent_default();
                         state.save_active_note();
                     }
+                    Key::Character(ref ch) if ch.eq_ignore_ascii_case("d") && shift => {
+                        e.prevent_default();
+                        state.open_db_builder_tab();
+                    }
                     Key::Character(ref ch) if ch.eq_ignore_ascii_case("n") && shift => {
                         e.prevent_default();
                         state.create_untitled_folder();
@@ -869,6 +873,7 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
                     ("find_note", "Find in current note", "Ctrl + F"),
                     ("search_vault", "Search vault", "Ctrl + Shift + F"),
                     ("graph", "Toggle Knowledge Graph", "Ctrl + G"),
+                    ("db_builder", "Open Database Builder (SQL / Postgres / MongoDB)", ""),
                     ("assistant", "Open AI Assistant", "Ctrl + Shift + A"),
                     ("assistant_sidebar", "Toggle AI Assistant Sidebar", ""),
                     ("toggle_left", "Toggle Left Sidebar", "Ctrl + \\"),
@@ -1341,6 +1346,9 @@ fn execute_palette_command(id: &str, mut state: WorkspaceState, win: &DesktopCon
         "search_vault" => {
             state.left_sidebar_open.set(true);
             state.left_panel.set(LeftPanel::Search);
+        }
+        "db_builder" => {
+            state.open_db_builder_tab();
         }
         "graph" => {
             if (state.active_page)() == state::ActivePage::Workspace

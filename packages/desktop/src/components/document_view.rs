@@ -421,6 +421,7 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
         },
         BlockKind::Paragraph { spans } => {
             let canvas_links = collect_canvas_wikilinks(spans, &state);
+            let schema_links = collect_schema_wikilinks(spans, &state);
             rsx! {
                 div { class: "space-y-2",
                     p { class: "text-sm leading-relaxed text-foreground/90",
@@ -428,6 +429,9 @@ fn render_block_preview(block: &DocumentBlock, mut state: WorkspaceState) -> Ele
                     }
                     for target in canvas_links {
                         CanvasEmbedFrame { target }
+                    }
+                    for target in schema_links {
+                        SchemaEmbedCard { target }
                     }
                 }
             }
@@ -756,7 +760,11 @@ fn render_inline_spans(spans: &[InlineSpan], mut state: WorkspaceState) -> Eleme
                 }
                 InlineSpan::Embed(target) => {
                     let target_owned = target.clone();
-                    if state.resolve_canvas_link(target).is_some() {
+                    if WorkspaceState::is_schema_link(target) || state.resolve_database_link(target).is_some() {
+                        rsx! {
+                            SchemaEmbedCard { target: target_owned }
+                        }
+                    } else if state.resolve_canvas_link(target).is_some() {
                         rsx! {
                             CanvasEmbedFrame { target: target_owned }
                         }
@@ -2904,6 +2912,7 @@ fn render_notepad_markdown_line(
 
     let spans = parse_inline_line(line).unwrap_or_else(|| vec![InlineSpan::Text(line.to_string())]);
     let canvas_links = collect_canvas_wikilinks(&spans, &state);
+    let schema_links = collect_schema_wikilinks(&spans, &state);
     rsx! {
         div { class: "space-y-2",
             div {
@@ -2914,8 +2923,26 @@ fn render_notepad_markdown_line(
             for target in canvas_links {
                 CanvasEmbedFrame { target }
             }
+            for target in schema_links {
+                SchemaEmbedCard { target }
+            }
         }
     }
+}
+
+fn collect_schema_wikilinks(spans: &[InlineSpan], state: &WorkspaceState) -> Vec<String> {
+    let mut out = Vec::new();
+    for span in spans {
+        if let InlineSpan::WikiLink(target) = span {
+            if (WorkspaceState::is_schema_link(target)
+                || state.resolve_database_link(target).is_some())
+                && !out.contains(target)
+            {
+                out.push(target.clone());
+            }
+        }
+    }
+    out
 }
 
 fn collect_canvas_wikilinks(spans: &[InlineSpan], state: &WorkspaceState) -> Vec<String> {
@@ -3420,7 +3447,10 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                 }
             }
         }
-        CanvasNodeKind::Text { .. } | CanvasNodeKind::Image { .. } | CanvasNodeKind::File { .. } => {
+        CanvasNodeKind::Text { .. }
+        | CanvasNodeKind::Image { .. }
+        | CanvasNodeKind::File { .. }
+        | CanvasNodeKind::Schema { .. } => {
             let title = node.title_or_text();
             let lines: Vec<&str> = title.lines().take(4).collect();
             rsx! {
@@ -3446,6 +3476,372 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn SchemaEmbedCard(target: String) -> Element {
+    let mut state = use_context::<WorkspaceState>();
+    let parsed_dims = parse_embed_dimensions(&target);
+    let initial_height = parsed_dims.map(|(_, h)| h).unwrap_or(340.0);
+    let mut frame_height = use_signal(move || initial_height);
+    let mut resizing = use_signal(|| false);
+    let mut drag_start_y = use_signal(|| 0.0_f64);
+    let mut drag_start_h = use_signal(move || initial_height);
+
+    use_effect(use_reactive!(|initial_height| {
+        frame_height.set(initial_height);
+    }));
+
+    let resolved_db = state.resolve_database_link(&target);
+    let schema = if let Some((ref rel_path, _)) = resolved_db {
+        if (state.active_note_path)().as_ref() == Some(rel_path) {
+            mindvault_core::db_builder::DbSchemaDocument::from_json(&(state.active_note_content)())
+        } else if let Some(info) = (state.vault)() {
+            std::fs::read_to_string(info.root_path.join(rel_path))
+                .map(|raw| mindvault_core::db_builder::DbSchemaDocument::from_json(&raw))
+                .unwrap_or_else(|_| (state.db_schema)())
+        } else {
+            (state.db_schema)()
+        }
+    } else {
+        (state.db_schema)()
+    };
+    let open_path = resolved_db.as_ref().map(|(p, _)| p.clone());
+    let dark = (state.dark_mode)();
+
+    const CARD_W: f64 = 264.0;
+    const HDR_H: f64 = 34.0;
+    const ROW_H: f64 = 26.0;
+
+    // Compute bounding box of the entire ERD canvas
+    let mut min_x = f64::MAX;
+    let mut min_y = f64::MAX;
+    let mut max_x = f64::MIN;
+    let mut max_y = f64::MIN;
+    for tbl in &schema.tables {
+        let th = HDR_H + (tbl.columns.len().max(1) as f64) * ROW_H + 4.0;
+        min_x = min_x.min(tbl.x);
+        min_y = min_y.min(tbl.y);
+        max_x = max_x.max(tbl.x + CARD_W);
+        max_y = max_y.max(tbl.y + th);
+    }
+    let (vx, vy, vw, vh) = if schema.tables.is_empty() || min_x == f64::MAX {
+        (0.0, 0.0, 640.0, 320.0)
+    } else {
+        let pad = 36.0;
+        (
+            min_x - pad,
+            min_y - pad,
+            (max_x - min_x + pad * 2.0).max(320.0),
+            (max_y - min_y + pad * 2.0).max(200.0),
+        )
+    };
+
+    // Precompute SVG relationship lines
+    struct EmbedRel {
+        d: String,
+        sx: f64,
+        sy: f64,
+        ex: f64,
+        ey: f64,
+        src_dir: f64,
+        dst_dir: f64,
+        color: String,
+    }
+    let mut rels: Vec<EmbedRel> = Vec::new();
+    for src_t in &schema.tables {
+        for (src_col_idx, col) in src_t.columns.iter().enumerate() {
+            let Some(ref target_t_name) = col.ref_table else {
+                continue;
+            };
+            let Some(dst_t) = schema
+                .tables
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(target_t_name))
+            else {
+                continue;
+            };
+            let dst_col_idx = col
+                .ref_column
+                .as_ref()
+                .and_then(|rc| dst_t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(rc)))
+                .unwrap_or(0);
+
+            let sy = src_t.y + HDR_H + (src_col_idx as f64) * ROW_H + ROW_H * 0.5;
+            let ey = dst_t.y + HDR_H + (dst_col_idx as f64) * ROW_H + ROW_H * 0.5;
+            let src_center = src_t.x + CARD_W * 0.5;
+            let dst_center = dst_t.x + CARD_W * 0.5;
+            let (sx, ex, c1x, c2x, src_dir, dst_dir) = if dst_center >= src_center {
+                let sx = src_t.x + CARD_W;
+                let ex = dst_t.x;
+                let dx = ((ex - sx).abs() * 0.5).max(48.0);
+                (sx, ex, sx + dx, ex - dx, 1.0, -1.0)
+            } else {
+                let sx = src_t.x;
+                let ex = dst_t.x + CARD_W;
+                let dx = ((ex - sx).abs() * 0.5).max(48.0);
+                (sx, ex, sx - dx, ex + dx, -1.0, 1.0)
+            };
+            rels.push(EmbedRel {
+                d: format!("M {sx:.1} {sy:.1} C {c1x:.1} {sy:.1}, {c2x:.1} {ey:.1}, {ex:.1} {ey:.1}"),
+                sx,
+                sy,
+                ex,
+                ey,
+                src_dir,
+                dst_dir,
+                color: src_t.color.clone(),
+            });
+        }
+    }
+
+    let card_bg = if dark { "#18181b" } else { "#ffffff" };
+    let hdr_bg = if dark { "#27272a" } else { "#f4f4f5" };
+    let card_stroke = if dark { "#3f3f46" } else { "#e4e4e7" };
+    let text_col = if dark { "#f4f4f5" } else { "#18181b" };
+    let muted_col = if dark { "#a1a1aa" } else { "#71717a" };
+    let canvas_bg = if dark { "#09090b" } else { "#fafafa" };
+    let cur_h = frame_height();
+
+    rsx! {
+        div {
+            class: "my-3 rounded-xl border border-border bg-card/80 overflow-hidden shadow-sm select-none",
+            if resizing() {
+                div {
+                    class: "fixed inset-0 z-50 cursor-ns-resize",
+                    onmousemove: move |e| {
+                        let dy = e.client_coordinates().y - drag_start_y();
+                        frame_height.set((drag_start_h() + dy).clamp(180.0, 960.0));
+                    },
+                    onmouseup: move |e| {
+                        e.stop_propagation();
+                        resizing.set(false);
+                    },
+                }
+            }
+
+            // Header bar
+            div { class: "px-3.5 py-2 border-b border-border/60 bg-muted/25 flex items-center justify-between gap-2",
+                div { class: "flex items-center gap-2 min-w-0",
+                    span { class: "h-2 w-2 rounded-full bg-primary shrink-0" }
+                    span { class: "text-xs font-semibold font-mono text-foreground truncate",
+                        "{schema.name}"
+                    }
+                    Badge { variant: BadgeVariant::Secondary, class: "text-[10px] px-1.5 py-0",
+                        "{schema.engine.label()}"
+                    }
+                    span { class: "text-[11px] font-mono text-muted-foreground",
+                        "{schema.tables.len()} tables · {rels.len()} FKs"
+                    }
+                }
+                div { class: "flex items-center gap-1.5 shrink-0",
+                    div { class: "inline-flex items-center rounded border border-border bg-background/60 text-[11px]",
+                        button {
+                            r#type: "button",
+                            title: "Shrink preview",
+                            class: "px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                frame_height.set((cur_h - 60.0).max(180.0));
+                            },
+                            "−"
+                        }
+                        span { class: "px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground border-x border-border",
+                            "{cur_h.round() as i32}px"
+                        }
+                        button {
+                            r#type: "button",
+                            title: "Expand preview",
+                            class: "px-1.5 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer",
+                            onclick: move |e| {
+                                e.stop_propagation();
+                                frame_height.set((cur_h + 60.0).min(960.0));
+                            },
+                            "+"
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "rounded-md border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-primary hover:bg-accent cursor-pointer",
+                        onclick: move |e| {
+                            e.stop_propagation();
+                            if let Some(ref p) = open_path {
+                                state.open_note(p.clone());
+                            } else {
+                                state.open_db_builder_tab();
+                            }
+                        },
+                        "Open in ERD Studio"
+                    }
+                }
+            }
+
+            // Full ERD Canvas SVG Viewport
+            div {
+                style: "height: {cur_h}px; background-color: {canvas_bg};",
+                class: "w-full overflow-hidden",
+                if schema.tables.is_empty() {
+                    div { class: "h-full flex items-center justify-center text-xs text-muted-foreground",
+                        "Empty database schema"
+                    }
+                } else {
+                    svg {
+                        class: "w-full h-full",
+                        view_box: "{vx} {vy} {vw} {vh}",
+                        preserve_aspect_ratio: "xMidYMid meet",
+
+                        // Relationship connectors
+                        for rel in rels {
+                            {
+                                let cx = rel.sx + rel.src_dir * 8.0;
+                                let tx = rel.ex + rel.dst_dir * 7.0;
+                                rsx! {
+                                    g { opacity: "0.85",
+                                        path {
+                                            d: "{rel.d}",
+                                            fill: "none",
+                                            stroke: "{rel.color}",
+                                            stroke_width: "2",
+                                        }
+                                        line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy - 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                        line { x1: "{rel.sx}", y1: "{rel.sy}", x2: "{cx}", y2: "{rel.sy + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                        line { x1: "{tx}", y1: "{rel.ey - 4.5}", x2: "{tx}", y2: "{rel.ey + 4.5}", stroke: "{rel.color}", stroke_width: "2" }
+                                        circle { cx: "{rel.ex}", cy: "{rel.ey}", r: "3.5", fill: "{rel.color}" }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Table / Model cards
+                        for tbl in &schema.tables {
+                            {
+                                let th = HDR_H + (tbl.columns.len().max(1) as f64) * ROW_H + 4.0;
+                                let tx = tbl.x;
+                                let ty = tbl.y;
+                                rsx! {
+                                    g {
+                                        rect {
+                                            x: "{tx}",
+                                            y: "{ty}",
+                                            width: "{CARD_W}",
+                                            height: "{th}",
+                                            rx: "8",
+                                            ry: "8",
+                                            fill: "{card_bg}",
+                                            stroke: "{card_stroke}",
+                                            stroke_width: "1.2",
+                                        }
+                                        rect {
+                                            x: "{tx}",
+                                            y: "{ty}",
+                                            width: "{CARD_W}",
+                                            height: "{HDR_H}",
+                                            rx: "8",
+                                            ry: "8",
+                                            fill: "{hdr_bg}",
+                                        }
+                                        rect {
+                                            x: "{tx}",
+                                            y: "{ty}",
+                                            width: "{CARD_W}",
+                                            height: "3.5",
+                                            rx: "2",
+                                            fill: "{tbl.color}",
+                                        }
+                                        text {
+                                            x: "{tx + 12.0}",
+                                            y: "{ty + 22.0}",
+                                            font_size: "12",
+                                            font_weight: "600",
+                                            font_family: "monospace",
+                                            fill: "{text_col}",
+                                            "{tbl.name}"
+                                        }
+                                        text {
+                                            x: "{tx + CARD_W - 12.0}",
+                                            y: "{ty + 22.0}",
+                                            text_anchor: "end",
+                                            font_size: "10",
+                                            font_family: "monospace",
+                                            fill: "{muted_col}",
+                                            "{tbl.columns.len()}"
+                                        }
+                                        for (ci, col) in tbl.columns.iter().enumerate() {
+                                            {
+                                                let ry = ty + HDR_H + (ci as f64) * ROW_H;
+                                                let badge = if col.primary_key {
+                                                    Some(("PK", "#f59e0b"))
+                                                } else if col.ref_table.is_some() {
+                                                    Some(("FK", "#38bdf8"))
+                                                } else if col.unique {
+                                                    Some(("UQ", "#34d399"))
+                                                } else {
+                                                    None
+                                                };
+                                                let ty_str = col.display_type(schema.engine);
+                                                rsx! {
+                                                    g {
+                                                        line {
+                                                            x1: "{tx}",
+                                                            y1: "{ry}",
+                                                            x2: "{tx + CARD_W}",
+                                                            y2: "{ry}",
+                                                            stroke: "{card_stroke}",
+                                                            stroke_width: "0.6",
+                                                        }
+                                                        if let Some((b_txt, b_col)) = badge {
+                                                            text {
+                                                                x: "{tx + 10.0}",
+                                                                y: "{ry + 17.0}",
+                                                                font_size: "9",
+                                                                font_weight: "700",
+                                                                font_family: "monospace",
+                                                                fill: "{b_col}",
+                                                                "{b_txt}"
+                                                            }
+                                                        }
+                                                        text {
+                                                            x: "{tx + 30.0}",
+                                                            y: "{ry + 17.0}",
+                                                            font_size: "11",
+                                                            font_family: "monospace",
+                                                            fill: "{text_col}",
+                                                            "{col.name}"
+                                                        }
+                                                        text {
+                                                            x: "{tx + CARD_W - 10.0}",
+                                                            y: "{ry + 17.0}",
+                                                            text_anchor: "end",
+                                                            font_size: "10",
+                                                            font_family: "monospace",
+                                                            fill: "{muted_col}",
+                                                            "{ty_str}"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom resize handle
+            div {
+                class: "h-2 w-full cursor-ns-resize bg-muted/20 hover:bg-primary/30 transition-colors flex items-center justify-center border-t border-border/50",
+                onmousedown: move |e| {
+                    e.stop_propagation();
+                    resizing.set(true);
+                    drag_start_y.set(e.client_coordinates().y);
+                    drag_start_h.set(frame_height());
+                },
+                div { class: "w-10 h-0.5 rounded-full bg-border" }
             }
         }
     }

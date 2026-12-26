@@ -68,6 +68,7 @@ pub enum ActivePage {
     Graph,
     Canvas,
     Assistant,
+    DbBuilder,
 }
 
 /// Editor presentation mode for the central workspace.
@@ -107,6 +108,7 @@ pub enum RightPanel {
 pub enum TabItem {
     NewTab,
     Assistant,
+    DbBuilder,
     Document { title: String, rel_path: PathBuf },
 }
 
@@ -115,6 +117,7 @@ impl TabItem {
         match self {
             Self::NewTab => "New tab",
             Self::Assistant => "AI Assistant",
+            Self::DbBuilder => "Database Builder",
             Self::Document { title, .. } => title,
         }
     }
@@ -199,6 +202,7 @@ pub struct WorkspaceState {
     pub word_wrap: Signal<bool>,
     pub go_to_line_open: Signal<bool>,
     pub pending_goto_line: Signal<Option<usize>>,
+    pub db_schema: Signal<mindvault_core::db_builder::DbSchemaDocument>,
     pub trigger_add_property: Signal<u64>,
     pub bookmarked_notes: Signal<HashSet<PathBuf>>,
     pub language: Signal<AppLanguage>,
@@ -441,6 +445,7 @@ impl WorkspaceState {
             word_wrap: use_signal(|| true),
             go_to_line_open: use_signal(|| false),
             pending_goto_line: use_signal(|| None),
+            db_schema: use_signal(mindvault_core::db_builder::DbSchemaDocument::default),
             trigger_add_property: use_signal(|| 0),
             bookmarked_notes: use_signal(HashSet::new),
             language: use_signal(|| initial_lang),
@@ -624,7 +629,7 @@ impl WorkspaceState {
 
                         self.left_sidebar_open.set(ws_data.left_open);
                         self.left_sidebar_width.set(ws_data.left_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
-                        self.right_sidebar_open.set(ws_data.right_open);
+                        self.right_sidebar_open.set(false);
                         self.right_sidebar_width.set(ws_data.right_width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
                         self.bookmarked_notes.set(
                             ws_data.bookmarks.iter().map(PathBuf::from).collect(),
@@ -982,6 +987,28 @@ impl WorkspaceState {
         self.normalize_tabs();
     }
 
+    /// Open or focus the GUI Database Schema Builder tab.
+    pub fn open_db_builder_tab(&mut self) {
+        let mut tabs = (self.open_tabs)();
+        if let Some(existing_idx) = tabs.iter().position(|t| matches!(t, TabItem::DbBuilder)) {
+            self.select_tab(existing_idx);
+            return;
+        }
+        let active = (self.active_tab_index)().min(tabs.len().saturating_sub(1));
+        let idx = if tabs
+            .get(active)
+            .is_some_and(|t| matches!(t, TabItem::NewTab))
+        {
+            tabs[active] = TabItem::DbBuilder;
+            active
+        } else {
+            tabs.push(TabItem::DbBuilder);
+            tabs.len() - 1
+        };
+        self.open_tabs.set(tabs);
+        self.select_tab(idx);
+    }
+
     /// Open or focus the AI Assistant tab in the tab bar.
     pub fn open_assistant_tab(&mut self) {
         let mut tabs = (self.open_tabs)();
@@ -1022,6 +1049,9 @@ impl WorkspaceState {
             }
             TabItem::Assistant => {
                 self.active_page.set(ActivePage::Assistant);
+            }
+            TabItem::DbBuilder => {
+                self.active_page.set(ActivePage::DbBuilder);
             }
             TabItem::Document { rel_path, .. } => {
                 self.push_nav_history(&rel_path);
@@ -1874,16 +1904,21 @@ impl WorkspaceState {
                             .unwrap_or("")
                             .to_ascii_lowercase();
                         let is_canvas = rel.ends_with(".canvas");
+                        let is_db = rel.ends_with(".dbschema") || rel.ends_with(".erd");
                         let matches = stem == clean_target
                             || file_name == target_lower
                             || rel == target_lower
                             || rel == format!("{clean_target}.md")
                             || rel == format!("{clean_target}.canvas")
+                            || rel == format!("{clean_target}.dbschema")
+                            || rel == format!("{clean_target}.erd")
                             || rel.ends_with(&format!("/{clean_target}.md"))
                             || rel.ends_with(&format!("/{clean_target}.canvas"))
+                            || rel.ends_with(&format!("/{clean_target}.dbschema"))
+                            || rel.ends_with(&format!("/{clean_target}.erd"))
                             || rel.ends_with(&format!("/{target_lower}"));
                         if matches {
-                            if !prefer_canvas || is_canvas {
+                            if !prefer_canvas || is_canvas || is_db {
                                 return Some(relative_path.clone());
                             }
                             if fallback.is_none() {
@@ -2014,6 +2049,21 @@ impl WorkspaceState {
         }
     }
 
+    /// Resolve a WikiLink or Embed target to a `.dbschema` / `.erd` file and optional `#table`.
+    pub fn resolve_database_link(&self, target: &str) -> Option<(PathBuf, Option<String>)> {
+        let (path_opt, _, fragment_opt) = self.resolve_wikilink_path(target, true);
+        let path = path_opt?;
+        let is_db = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("dbschema") || e.eq_ignore_ascii_case("erd"));
+        if is_db {
+            Some((path, fragment_opt))
+        } else {
+            None
+        }
+    }
+
     /// Resolve a WikiLink or Embed target to a `.md` note path and optional `#heading`.
     pub fn resolve_note_link(&self, target: &str) -> Option<(PathBuf, Option<String>)> {
         let (path_opt, _, fragment_opt) = self.resolve_wikilink_path(target, false);
@@ -2098,7 +2148,71 @@ impl WorkspaceState {
     }
 
     /// Navigate to a WikiLink target (opening an existing note or canvas, or creating a new `.md` note).
+    /// Returns true if a WikiLink or Embed target refers to the Database Builder (`[[Schema]]`, `[[Schema#table]]`, `[[DB]]`, `[[DB#table]]`).
+    pub fn is_schema_link(target: &str) -> bool {
+        let base = target
+            .split('|')
+            .next()
+            .unwrap_or(target)
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim();
+        base.eq_ignore_ascii_case("schema")
+            || base.eq_ignore_ascii_case("db")
+            || base.eq_ignore_ascii_case("database")
+    }
+
+    /// Add a Note or DB Schema node directly to the currently open Canvas (or create one if none is open).
+    pub fn add_node_to_active_canvas(
+        &mut self,
+        kind: mindvault_core::canvas::CanvasNodeKind,
+        width: f64,
+        height: f64,
+    ) {
+        // If current active doc is not a Canvas, try to find an existing `.canvas` tab or create a new Canvas
+        let is_cur_canvas = (self.active_doc_kind)() == DocumentKind::Canvas
+            && (self.active_note_path)().is_some();
+        if !is_cur_canvas {
+            let canvas_tab_idx = (self.open_tabs)()
+                .iter()
+                .position(|t| matches!(t, TabItem::Document { rel_path, .. } if rel_path.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("canvas"))));
+            if let Some(idx) = canvas_tab_idx {
+                self.select_tab(idx);
+            } else if !self.create_untitled_canvas() {
+                return;
+            }
+        }
+
+        let raw = (self.active_note_content)();
+        let mut doc = mindvault_core::canvas::CanvasDocument::from_json(&raw);
+        let offset = (doc.nodes.len() as f64) * 28.0;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let id = format!("node_{}_{}", doc.nodes.len() + 1, stamp);
+        let mut node = mindvault_core::canvas::CanvasNode::new(id, kind, 120.0 + offset, 120.0 + offset, width, height);
+        node.color = mindvault_core::canvas::CanvasColor::Indigo;
+        doc.nodes.push(node);
+        self.active_note_content.set(doc.to_json());
+        self.is_dirty.set(true);
+        self.save_active_note();
+        self.editor_mode.set(EditorMode::Hybrid);
+        self.active_page.set(ActivePage::Workspace);
+        self.notify("Added item to Canvas");
+    }
+
     pub fn open_wikilink(&mut self, target: &str) {
+        if let Some((db_path, _)) = self.resolve_database_link(target) {
+            self.editor_mode.set(EditorMode::Hybrid);
+            self.open_note(db_path);
+            return;
+        }
+        if Self::is_schema_link(target) {
+            self.open_db_builder_tab();
+            return;
+        }
         let (existing, note_name, fragment_opt) = self.resolve_wikilink_path(target, false);
         if note_name.is_empty() {
             return;
@@ -2117,6 +2231,14 @@ impl WorkspaceState {
             self.open_note(path);
         } else if note_name.to_ascii_lowercase().ends_with(".canvas") {
             self.create_new_canvas(note_name);
+        } else if note_name.to_ascii_lowercase().ends_with(".dbschema")
+            || note_name.to_ascii_lowercase().ends_with(".erd")
+        {
+            let stem = std::path::Path::new(&note_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Schema");
+            self.create_named_db_schema(stem.to_string(), None);
         } else {
             self.create_new_note(note_name);
         }
@@ -2376,6 +2498,70 @@ impl WorkspaceState {
         }
     }
 
+    /// Immediately create a new `.dbschema` file (`Untitled.dbschema`, ...) and open it in DB Builder.
+    pub fn create_untitled_db_schema(&mut self) -> bool {
+        self.create_untitled_db_schema_in(None)
+    }
+
+    /// Immediately create a new `.dbschema` file inside an optional relative folder.
+    pub fn create_untitled_db_schema_in(&mut self, dir: Option<PathBuf>) -> bool {
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let base_dir = match dir.as_deref() {
+            Some(d) if !d.as_os_str().is_empty() => info.root_path.join(d),
+            _ => info.root_path.clone(),
+        };
+        let mut idx = 0usize;
+        let title = loop {
+            let candidate = if idx == 0 {
+                "Database".to_string()
+            } else {
+                format!("Database {idx}")
+            };
+            if !base_dir.join(format!("{candidate}.dbschema")).exists() {
+                break candidate;
+            }
+            idx += 1;
+        };
+        self.create_named_db_schema(title, dir)
+    }
+
+    /// Create a named `.dbschema` file in the vault and open it in the Database Builder page.
+    pub fn create_named_db_schema(&mut self, title: String, dir: Option<PathBuf>) -> bool {
+        if !self.ensure_workspace() {
+            return false;
+        }
+        let Some(info) = (self.vault)() else {
+            return false;
+        };
+        let rel_path = match dir.as_deref() {
+            Some(d) if !d.as_os_str().is_empty() => d.join(format!("{title}.dbschema")),
+            _ => PathBuf::from(format!("{title}.dbschema")),
+        };
+        let full_path = info.root_path.join(&rel_path);
+        if let Some(parent) = full_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let mut doc = mindvault_core::db_builder::DbSchemaDocument::starter_blog();
+        doc.name = title;
+        let json = doc.to_json();
+        if std::fs::write(&full_path, &json).is_err() {
+            self.notify("Could not create database schema file");
+            return false;
+        }
+        if let Some(database) = (self.db)() {
+            let _ = database.index_document(&rel_path, DocumentKind::Database, &json);
+        }
+        self.refresh_tree();
+        self.editor_mode.set(EditorMode::Hybrid);
+        self.open_note(rel_path);
+        true
+    }
+
     /// Immediately create a blank untitled `.canvas` file (`Untitled.canvas`, ...) and open it.
     pub fn create_untitled_canvas(&mut self) -> bool {
         self.create_untitled_canvas_in(None)
@@ -2436,7 +2622,7 @@ impl WorkspaceState {
                 TabItem::Document { rel_path, .. } => {
                     Some(rel_path.to_string_lossy().replace('\\', "/"))
                 }
-                TabItem::NewTab | TabItem::Assistant => None,
+                TabItem::NewTab | TabItem::Assistant | TabItem::DbBuilder => None,
             })
             .collect();
         let active_file = (self.active_note_path)()
