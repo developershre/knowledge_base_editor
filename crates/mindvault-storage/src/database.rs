@@ -18,6 +18,7 @@ use crate::models::{
 
 const ORYNTIA_DIR: &str = ".oryntia";
 const INDEX_FILE: &str = "index.json";
+const INDEX_BIN_FILE: &str = "index.bin";
 const SETTINGS_FILE: &str = "settings.json";
 const APP_CONFIG_FILE: &str = "app.json";
 const APPEARANCE_FILE: &str = "appearance.json";
@@ -184,14 +185,19 @@ impl VaultDatabase {
     pub fn open(vault_root: &Path) -> Result<Self, StorageError> {
         let meta_dir = vault_root.join(ORYNTIA_DIR);
         fs::create_dir_all(&meta_dir)?;
-        let index_path = meta_dir.join(INDEX_FILE);
+        let index_bin_path = meta_dir.join(INDEX_BIN_FILE);
+        let index_legacy_path = meta_dir.join(INDEX_FILE);
         let settings_path = meta_dir.join(SETTINGS_FILE);
         let app_path = meta_dir.join(APP_CONFIG_FILE);
         let appearance_path = meta_dir.join(APPEARANCE_FILE);
         let plugins_path = meta_dir.join(CORE_PLUGINS_FILE);
         let workspace_path = meta_dir.join(WORKSPACE_FILE);
 
-        let index = load_json_or_default(&index_path)?;
+        let index: VaultIndexData = if index_bin_path.is_file() {
+            load_compressed_json_or_default(&index_bin_path)?
+        } else {
+            load_json_or_default(&index_legacy_path)?
+        };
         let settings = load_json_or_default(&settings_path)?;
         let app_config: VaultAppConfig = load_json_or_default(&app_path)?;
         let appearance: VaultAppearanceConfig = load_json_or_default(&appearance_path)?;
@@ -202,9 +208,10 @@ impl VaultDatabase {
         };
         let workspace: VaultWorkspaceData = load_json_or_default(&workspace_path)?;
 
-        if !index_path.exists() {
-            save_json(&index_path, &index)?;
+        if !index_bin_path.exists() {
+            save_compressed_json(&index_bin_path, &index)?;
         }
+        let index_path = index_bin_path;
         if !settings_path.exists() {
             save_json(&settings_path, &settings)?;
         }
@@ -912,9 +919,34 @@ fn save_json<T: Serialize>(path: &Path, data: &T) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn load_compressed_json_or_default<T: for<'de> Deserialize<'de> + Default>(
+    path: &Path,
+) -> Result<T, StorageError> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let bytes = fs::read(path)?;
+    if bytes.is_empty() {
+        return Ok(T::default());
+    }
+    if let Some(json) = mindvault_core::decompress_text(&bytes) {
+        if let Ok(parsed) = serde_json::from_str(&json) {
+            return Ok(parsed);
+        }
+    }
+    Ok(T::default())
+}
+
+fn save_compressed_json<T: Serialize>(path: &Path, data: &T) -> Result<(), StorageError> {
+    let json = serde_json::to_string(data)?;
+    let compressed = mindvault_core::compress_text(&json);
+    fs::write(path, compressed)?;
+    Ok(())
+}
+
 fn persist_index(guard: &JsonStoreInner) -> Result<(), StorageError> {
     if let Some(ref p) = guard.index_path {
-        save_json(p, &guard.index)?;
+        save_compressed_json(p, &guard.index)?;
     }
     Ok(())
 }
@@ -975,7 +1007,13 @@ fn build_indexed_note(
         }
     }
 
-    let searchable_text: String = content.chars().take(1_536).collect();
+    let searchable_text: String = content
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(1_024)
+        .collect();
 
     IndexedNote {
         id: existing_id.unwrap_or_else(|| Uuid::new_v4().to_string()),
@@ -1282,7 +1320,7 @@ mod tests {
         assert_eq!(count, 2);
 
         // Verify .oryntia JSON files exist and are valid JSON
-        assert!(root.join(".oryntia").join("index.json").is_file());
+        assert!(root.join(".oryntia").join("index.bin").is_file());
         assert!(root.join(".oryntia").join("settings.json").is_file());
 
         let backlinks = db.backlinks_for(Path::new("Ownership.md")).expect("backlinks");

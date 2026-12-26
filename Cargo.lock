@@ -3843,6 +3843,7 @@ name = "mindvault-core"
 version = "0.1.6"
 dependencies = [
  "async-openai",
+ "flate2",
  "gemini-genai",
  "lopdf",
  "notify",
@@ -3860,6 +3861,7 @@ dependencies = [
 name = "mindvault-storage"
 version = "0.1.6"
 dependencies = [
+ "flate2",
  "mindvault-core",
  "serde",
  "serde_json",

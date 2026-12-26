@@ -63,7 +63,7 @@ pub fn DocumentView() -> Element {
         let k = (state.active_doc_kind)();
         let m = (state.editor_mode)();
         let ed = (state.active_doc_editable)();
-        if k == DocumentKind::Markdown && m == EditorMode::Hybrid && ed {
+        if ed && ((k == DocumentKind::Markdown && m == EditorMode::Hybrid) || m == EditorMode::Source) {
             return Vec::new();
         }
         let c = (state.active_note_content)();
@@ -1777,6 +1777,7 @@ fn MarkdownNotepadEditor(font_size: u32, mut editing_line: Signal<Option<usize>>
                                 div {
                                     key: "view-line-{idx}",
                                     "data-line-idx": "{idx}",
+                                    style: "content-visibility: auto; contain-intrinsic-size: auto 26px;",
                                     class: "group relative py-0.5 cursor-text min-h-[1.65em]",
                                     onclick: move |e| {
                                         if e.modifiers().shift() {
@@ -2975,23 +2976,23 @@ fn CanvasEmbedFrame(target: String) -> Element {
         frame_height.set(initial_height);
     }));
 
-    let Some((rel_path, fragment_opt)) = state.resolve_canvas_link(&target) else {
+    let doc_memo = use_memo(use_reactive!(|target| {
+        let (rel_path, fragment_opt) = state.resolve_canvas_link(&target)?;
+        let info = (state.vault)()?;
+        let full_path = info.root_path.join(&rel_path);
+        let raw = std::fs::read_to_string(&full_path).ok()?;
+        let doc = CanvasDocument::from_json(&raw);
+        let canvas_name = rel_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Canvas")
+            .to_string();
+        Some((canvas_name, fragment_opt, doc))
+    }));
+    let Some((canvas_name, fragment_opt, doc)) = doc_memo() else {
         return rsx! {};
     };
-    let Some(info) = (state.vault)() else {
-        return rsx! {};
-    };
-    let full_path = info.root_path.join(&rel_path);
-    let Ok(raw) = std::fs::read_to_string(&full_path) else {
-        return rsx! {};
-    };
-    let doc = CanvasDocument::from_json(&raw);
     let dark = (state.dark_mode)();
-    let canvas_name = rel_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Canvas")
-        .to_string();
 
     // Determine which nodes to include in this frame.
     let mut selected_nodes: Vec<&CanvasNode> = Vec::new();
@@ -3453,34 +3454,36 @@ fn render_canvas_embed_node(node: &CanvasNode, dark: bool) -> Element {
 #[component]
 fn NoteEmbedCard(target: String) -> Element {
     let mut state = use_context::<WorkspaceState>();
-    let Some((rel_path, heading_opt)) = state.resolve_note_link(&target) else {
+    let embed_memo = use_memo(use_reactive!(|target| {
+        let (rel_path, heading_opt) = state.resolve_note_link(&target)?;
+        if (state.active_note_path)().as_ref() == Some(&rel_path) {
+            return Some((String::new(), None, Vec::new(), true));
+        }
+        let info = (state.vault)()?;
+        let raw = std::fs::read_to_string(info.root_path.join(&rel_path)).ok()?;
+        let (_, _, body) = split_frontmatter_and_body(&raw);
+        let snippet = match heading_opt.as_deref() {
+            Some(h) => extract_markdown_section(&body, h),
+            None => body,
+        };
+        let blocks = parse_document_blocks(DocumentKind::Markdown, &snippet);
+        let title = rel_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Note")
+            .to_string();
+        Some((title, heading_opt, blocks, false))
+    }));
+    let Some((title, heading_opt, blocks, is_self)) = embed_memo() else {
         return rsx! {};
     };
-    let Some(info) = (state.vault)() else {
-        return rsx! {};
-    };
-    // Prevent self-embedding infinite recursion
-    if (state.active_note_path)().as_ref() == Some(&rel_path) {
+    if is_self {
         return rsx! {
             div { class: "my-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground",
                 "Self-embed skipped: [[{target}]]"
             }
         };
     }
-    let Ok(raw) = std::fs::read_to_string(info.root_path.join(&rel_path)) else {
-        return rsx! {};
-    };
-    let (_, _, body) = split_frontmatter_and_body(&raw);
-    let snippet = match heading_opt.as_deref() {
-        Some(h) => extract_markdown_section(&body, h),
-        None => body,
-    };
-    let blocks = parse_document_blocks(DocumentKind::Markdown, &snippet);
-    let title = rel_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Note")
-        .to_string();
     let target_open = target.clone();
 
     rsx! {

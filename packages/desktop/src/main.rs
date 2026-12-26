@@ -439,16 +439,24 @@ pub fn WorkspaceApp(initial_vault: Option<std::path::PathBuf>) -> Element {
     let mut cmd_query = use_signal(String::new);
     let mut cmd_selected = use_signal(|| 0usize);
     let mut goto_line_input = use_signal(String::new);
+    let mut cm_assets_needed = use_signal(|| false);
+    if (state.editor_mode)() == state::EditorMode::Source && (state.active_note_path)().is_some() {
+        if !cm_assets_needed() {
+            cm_assets_needed.set(true);
+        }
+    }
 
     rsx! {
         // Global app resources
         document::Link { rel: "stylesheet", href: ui::TAILWIND_CSS }
         document::Link { rel: "stylesheet", href: MAIN_CSS }
-        document::Link { rel: "stylesheet", href: asset!("/assets/editor/editor.css") }
-        document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/dark.css") }
-        document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/light.css") }
-        document::Script { src: asset!("/assets/editor/vendor/codemirror.bundle.js") }
-        document::Script { src: asset!("/assets/editor/editor.js") }
+        if cm_assets_needed() {
+            document::Link { rel: "stylesheet", href: asset!("/assets/editor/editor.css") }
+            document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/dark.css") }
+            document::Link { rel: "stylesheet", href: asset!("/assets/editor/themes/light.css") }
+            document::Script { src: asset!("/assets/editor/vendor/codemirror.bundle.js") }
+            document::Script { src: asset!("/assets/editor/editor.js") }
+        }
 
         div {
             tabindex: 0,

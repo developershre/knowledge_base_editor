@@ -192,8 +192,8 @@ pub struct WorkspaceState {
     pub find_replace_text: Signal<String>,
     pub find_match_case: Signal<bool>,
     pub find_focus_seq: Signal<u64>,
-    pub note_undo_stack: Signal<Vec<String>>,
-    pub note_redo_stack: Signal<Vec<String>>,
+    pub note_undo_stack: Signal<Vec<Vec<u8>>>,
+    pub note_redo_stack: Signal<Vec<Vec<u8>>>,
     pub vault_watcher_gen: Signal<u64>,
     pub secondary_note_path: Signal<Option<PathBuf>>,
     pub word_wrap: Signal<bool>,
@@ -1414,17 +1414,18 @@ impl WorkspaceState {
         }
     }
 
-    /// Push a snapshot of `active_note_content` onto the note undo stack.
+    /// Push a deflate-compressed snapshot of `active_note_content` onto the note undo stack.
     pub fn push_note_undo(&mut self) {
         let cur = (self.active_note_content)();
+        let compressed = mindvault_core::compress_text(&cur);
         let mut stack = self.note_undo_stack.write();
-        if stack.last().is_some_and(|last| last == &cur) {
+        if stack.last().is_some_and(|last| last == &compressed) {
             return;
         }
-        if stack.len() >= 100 {
+        if stack.len() >= 40 {
             stack.remove(0);
         }
-        stack.push(cur);
+        stack.push(compressed);
         self.note_redo_stack.write().clear();
     }
 
@@ -1434,11 +1435,15 @@ impl WorkspaceState {
             return;
         }
         let prev = { self.note_undo_stack.write().pop() };
-        if let Some(prev_content) = prev {
-            let cur = (self.active_note_content)();
-            self.note_redo_stack.write().push(cur);
-            self.active_note_content.set(prev_content);
-            self.is_dirty.set(true);
+        if let Some(prev_bytes) = prev {
+            if let Some(prev_content) = mindvault_core::decompress_text(&prev_bytes) {
+                let cur = (self.active_note_content)();
+                self.note_redo_stack
+                    .write()
+                    .push(mindvault_core::compress_text(&cur));
+                self.active_note_content.set(prev_content);
+                self.is_dirty.set(true);
+            }
         } else {
             let _ = dioxus::document::eval(
                 "document.execCommand && document.execCommand('undo');",
@@ -1452,11 +1457,15 @@ impl WorkspaceState {
             return;
         }
         let next = { self.note_redo_stack.write().pop() };
-        if let Some(next_content) = next {
-            let cur = (self.active_note_content)();
-            self.note_undo_stack.write().push(cur);
-            self.active_note_content.set(next_content);
-            self.is_dirty.set(true);
+        if let Some(next_bytes) = next {
+            if let Some(next_content) = mindvault_core::decompress_text(&next_bytes) {
+                let cur = (self.active_note_content)();
+                self.note_undo_stack
+                    .write()
+                    .push(mindvault_core::compress_text(&cur));
+                self.active_note_content.set(next_content);
+                self.is_dirty.set(true);
+            }
         } else {
             let _ = dioxus::document::eval(
                 "document.execCommand && document.execCommand('redo');",
